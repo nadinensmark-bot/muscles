@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Face jóga, tejpování a svaly</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="3D trenažér face jógy, masáží, gua sha a tejpování. A svaly pro maséry.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f8d3dc">
+<link rel="icon" href="ikona.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="ikona-180.png"><link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/bg.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styl.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body data-sekce="oblicej">
+<div id="str"></div>
+<main id="cv" hidden>
+<section id="stage" aria-label="Trenažér">
+  <header><div><a class="zpet" id="zpet" href="#/oblicej">Zpět</a><h1 id="nadpis"></h1></div>
+    <div class="opts"><button id="o-svaly">Svaly</button><button id="o-zvuk">Zvuk</button><button id="o-hlas" hidden>Hlas</button><button id="o-znacky" hidden>Značky</button><button id="o-reset">Srovnat</button></div></header>
+  <div id="view"><canvas id="c-hlava" role="img" aria-label="3D hlava předvádí právě vybraný krok. Tažením do stran ji otočíš."></canvas><canvas id="c-telo" hidden role="img" aria-label="3D postava. Tažením do stran ji otočíš."></canvas><div id="load">Chystám 3D model…</div><div id="warn" hidden tabindex="0"></div><p id="chips"></p></div>
+  <div id="play">
+    <div class="now"><div><p id="rep"></p><p id="say" aria-live="polite"></p><span id="tah" hidden></span></div><div id="sec" aria-hidden="true"></div></div>
+    <div id="bar" aria-hidden="true"></div>
+    <div class="ctl"><button id="prev" aria-label="Předchozí krok"><svg viewBox="0 0 24 24"><path d="M5 4h3v16H5zM20 4v16L9 12z"/></svg></button><button id="go">Začít</button><button id="next" aria-label="Další krok"><svg viewBox="0 0 24 24"><path d="M16 4h3v16h-3zM4 4v16l11-8z"/></svg></button></div>
+  </div>
+</section>
+<aside id="bok"></aside>
+</main>
+<nav aria-label="Sekce">
+  <a href="#/oblicej"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0v2.500a7 7.500 0 0 1-14 0zM9 11h.01M15 11h.01M9.500 15.500c1.500 1.200 3.500 1.200 5 0"/></svg>Obličej</a>
+  <a href="#/tejpovani"><svg viewBox="0 0 24 24"><rect x="1.500" y="8" width="21" height="8" rx="3.500" transform="rotate(-35 12 12)"/><path d="M9.500 8.500l5.500 7"/></svg>Tejpování</a>
+  <a href="#/svaly"><svg viewBox="0 0 24 24"><path d="M4 17c0-7 3-12 6-12 1.500 0 2 1 1.500 2.500L10 10c3-1.500 10-.500 10 4.500 0 3-3 4.500-7 4.500-3.500 0-6-.500-9-2z"/></svg>Svaly</a>
+  <a href="#/ja"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4.500 4-6.500 8-6.500s7.200 2 8 6.500"/></svg>Já</a>
+</nav>
+<noscript><p style="padding:24px">Aplikace potřebuje zapnutý JavaScript.</p></noscript>
+<script src="vendor/supabase.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
