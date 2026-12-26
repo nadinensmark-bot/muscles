@@ -1,6 +1,6 @@
 /* Celá postava: figurína, na které se ukazují svaly a tejpy. */
 import * as THREE from 'three';
-import { makePasy, patchPasy, makeBody2, lin } from './pasy.js';
+import { makePasy, patchPasy, makeBody2, lin, podPrstem } from './pasy.js';
 class Spring { constructor(x, w) { this.x = this.t = x; this.v = 0; this.w = w; } step(dt) { const n = Math.max(1, Math.ceil(dt / .016)), h = dt / n; for (let i = 0; i < n; i++) { this.v += (this.w * this.w * (this.t - this.x) - 2 * this.w * this.v) * h; this.x += this.v * h; } } }
 /* jedno Loopovo dělení, ať je figurína hladká */
 function loop(P, F) {
@@ -45,7 +45,7 @@ export function createBody(canvas) {
   { const s = new THREE.Group(), a = valec(21, 14, latka, 4), b = valec(19, 26, drevo, 1); a.position.y = 31; b.position.y = 13; s.add(a, b); s.position.set(0, 0, -46); REK.stolicka = s;
     const u = new THREE.Group(), d = valec(38, 3.4, drevo, 1.5), n = valec(4, 72, drevo, .5), p = valec(20, 3, drevo, 1.4); d.scale.z = .62; d.position.y = 74.3; n.position.y = 37; p.position.y = 1.5; u.add(d, n, p); u.position.set(0, 0, 64); REK.stul = u; for (const k in REK) { REK[k].visible = false; REK[k].scale.setScalar(.001); scene.add(REK[k]); } }
   const mz = makeBody2(THREE, 'Z', '#3f8f82'), mu = makeBody2(THREE, 'Ú', '#7a62b8'), marks = [];
-  const c = { yaw: new Spring(0, 3), pitch: new Spring(.04, 3), y: new Spring(82, 3), h: new Spring(182, 3), x: new Spring(0, 3), z: new Spring(0, 3) }; let heat = new Spring(0, 4), t = 0, strips = [], ratio = Math.min(devicePixelRatio || 1, 2), slow = 0, fr = 0;
+  const c = { yaw: new Spring(0, 3), pitch: new Spring(.04, 3), y: new Spring(82, 3), h: new Spring(182, 3), x: new Spring(0, 3), z: new Spring(0, 3) }; let heat = new Spring(0, 4), prace = new Spring(0, 4), obe = 0, t = 0, strips = [], ratio = Math.min(devicePixelRatio || 1, 2), slow = 0, fr = 0;
   /* přechod mezi polohami: každý kloub se plynule přetočí */
   const po = { t: 1, T: 1, a: null, b: null, kot: null, kot0: null, id: null, dal: null }, qa = kosti.map(() => new THREE.Quaternion()), qb = kosti.map(() => new THREE.Quaternion()), osa = new THREE.Vector3();
   /* chodidla: pata a špička obou nohou, podle nich figurína vždycky stojí na zemi a nohy po ní nekloužou */
@@ -61,14 +61,15 @@ export function createBody(canvas) {
     kosti.forEach((b, i) => { qa[i].copy(b.quaternion); const r = p.k[b.name] || [0, 0, 0], a = Math.hypot(...r); if (a) qb[i].setFromAxisAngle(osa.set(...r).divideScalar(a), a * Math.PI / 180); else qb[i].identity(); });
     po.kot = p.kotva || po.kot0; po.kot0 = p.kotva; po.T = T || (po.dal ? 1.1 : 1.7); po.t = 0; if (snap || api.reduced) { po.t = po.T; poloz(1); }
   };
-  const tmp = new THREE.Vector3(), nn = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), nn = new THREE.Vector3(), paprsek = new THREE.Raycaster(), mys = new THREE.Vector2(); mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 85, 0), 400);
+  const nejbliz = (p) => { let b = 0, m = 1e9; for (let i = 0; i < P.length; i += 3) { const d = (P[i] - p[0]) ** 2 + (P[i + 1] - p[1]) ** 2 + (P[i + 2] - p[2]) ** 2; if (d < m) { m = d; b = i / 3; } } return b; };
   const api = {
     cam: c, reduced: false,
     resize() { const r = canvas.getBoundingClientRect(); if (!r.width) return; R.setPixelRatio(ratio); R.setSize(r.width, r.height, false); cam.aspect = r.width / r.height; },
     /* co se ukazuje: { m: 'sval' | 'tejp', l: pruhy, mir, v: [yaw, pitch, střed y, výška záběru, střed x] } */
     set(s, snap) {
       strips = (s?.l || []).map((l) => ({ ...l, c: typeof l.c === 'string' ? lin(l.c) : l.c })); PS.U.pMode.value = s?.m === 'tejp' ? 0 : 1; PS.U.pMir.value = s?.mir ? 1 : 0; heat.x = 0; heat.v = 0; heat.t = 1; PS.set(strips);
-      for (const m of marks) scene.remove(m); marks.length = 0; if (s?.m !== 'tejp' && s?.znacky !== false) for (const l of strips) for (const [i, M, on] of [[0, mz, l.z], [l.p.length - 1, mu, l.u]]) { if (on === 0) continue; const sp = new THREE.Sprite(M); sp.position.fromArray(l.p[i]); sp.userData.n = l.n[i]; sp.userData.p = l.p[i]; marks.push(sp); scene.add(sp); }
+      for (const m of marks) scene.remove(m); marks.length = 0; if (s?.m !== 'tejp' && s?.znacky !== false) for (const l of strips) for (const [i, M, on] of [[0, mz, l.z], [l.p.length - 1, mu, l.u]]) { if (on === 0) continue; const sp = new THREE.Sprite(M); sp.position.fromArray(l.p[i]); sp.userData.n = l.n[i]; sp.userData.p = l.p[i]; sp.userData.i = nejbliz(l.p[i]); marks.push(sp); scene.add(sp); }
       if (s?.v !== null) api.pohled(s?.v); if (snap) { for (const k in c) { c[k].x = c[k].t; c[k].v = 0; } heat.x = 1; }
     },
     pohled(v = [0, .04, 82, 182, 0]) { const o = c.yaw.x, y = v[0] + Math.round((o - v[0]) / (2 * Math.PI)) * 2 * Math.PI; [c.yaw.t, c.pitch.t, c.y.t, c.h.t, c.x.t, c.z.t] = [y, v[1], v[2], v[3], v[4] || 0, v[5] || 0]; },
@@ -76,14 +77,24 @@ export function createBody(canvas) {
     poza(p, snap, T) {
       p = p || KLID; if (po.id === p && !snap) return; const pres = !snap && (p.pres || po.id?.pres); po.id = p; po.dal = pres && pres !== p ? p : null; prejdi(po.dal ? pres : p, snap, T);
     },
+    /* jak moc sval zrovna pracuje, 0–1; obě strany, nebo jen levá */
+    prace(x, o) { prace.t = x; obe = o; },
     /* kolik kterého tejpu už je nalepeno (pole 0–1) */
     lepit(K) { strips.forEach((s, i) => { s.k = K[i] ?? 0; }); PS.set(strips); },
+    /* bod pod prstem v klidové poloze a svaly, které tam leží */
+    najdi(x, y, K, vule) {
+      const r = canvas.getBoundingClientRect(); mys.set((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2); paprsek.setFromCamera(mys, cam); const h = paprsek.intersectObject(mesh, false)[0]; if (!h) return null;
+      const f = h.face, b = THREE.Triangle.getBarycoord(h.point, ...[f.a, f.b, f.c].map((i) => mesh.getVertexPosition(i, new THREE.Vector3())), new THREE.Vector3()), N = g.attributes.normal.array, p = [0, 0, 0], n = [0, 0, 0];
+      [[f.a, b.x], [f.b, b.y], [f.c, b.z]].forEach(([i, w]) => { for (let k = 0; k < 3; k++) { p[k] += P[3 * i + k] * w; n[k] += N[3 * i + k] * w; } }); if (p[0] < 0) { p[0] = -p[0]; n[0] = -n[0]; } return podPrstem(p, n, K, vule);
+    },
+    priblizit(k) { c.h.t = Math.min(190, Math.max(26, c.h.t / k)); },
+    otocit() { c.yaw.t += Math.PI; },
     frame(dt) {
-      t += dt; if (po.t < po.T) { po.t = Math.min(po.T, po.t + dt); const u = po.t / po.T; poloz(u * u * u * (u * (u * 6 - 15) + 10)); if (u >= 1 && po.dal) { const p = po.dal; po.dal = null; prejdi(p); } } heat.step(dt); PS.U.pHeat.value = Math.min(1, heat.x) * (api.reduced ? .96 : .93 + .05 * Math.sin(t * 2.4)); PS.U.pTime.value = t; for (const k in c) c[k].step(dt);
+      t += dt; if (po.t < po.T) { po.t = Math.min(po.T, po.t + dt); const u = po.t / po.T; poloz(u * u * u * (u * (u * 6 - 15) + 10)); if (u >= 1 && po.dal) { const p = po.dal; po.dal = null; prejdi(p); } } heat.step(dt); prace.step(dt); PS.U.pW.value.set(prace.x, obe ? prace.x : 0); PS.U.pHeat.value = Math.min(1, heat.x) * (api.reduced ? .96 : .93 + .05 * Math.sin(t * 2.4)); PS.U.pTime.value = t; for (const k in c) c[k].step(dt);
       const need = Math.max(c.h.x, c.h.x * .55 / cam.aspect), d = need / (2 * Math.tan(cam.fov * Math.PI / 360)), y = c.yaw.x, p = c.pitch.x, cx = c.x.x, cz = c.z.x;
       cam.position.set(cx + Math.sin(y) * Math.cos(p) * d, c.y.x + Math.sin(p) * d, cz + Math.cos(y) * Math.cos(p) * d); cam.lookAt(cx, c.y.x, cz); cam.near = Math.max(5, d - 110); cam.far = d + 160; cam.updateProjectionMatrix();
       key.position.set(cx + Math.sin(y - .75) * 170, c.y.x + 130, cz + Math.cos(y - .75) * 170); key.target.position.set(cx, c.y.x, cz); rim.position.set(Math.sin(y + 2.6) * 150, 160, Math.cos(y + 2.6) * 150);
-      for (const m of marks) { nn.fromArray(m.userData.n); tmp.fromArray(m.userData.p); const f = tmp.clone().sub(cam.position).normalize().dot(nn) < .1; m.visible = heat.x > .4 && f; m.position.copy(tmp).addScaledVector(nn, .4); m.scale.setScalar(need * .034); }
+      for (const m of marks) { tmp.fromArray(m.userData.p); nn.fromArray(m.userData.n).add(tmp); mesh.applyBoneTransform(m.userData.i, tmp); mesh.applyBoneTransform(m.userData.i, nn); nn.sub(tmp).normalize(); const f = tmp.clone().sub(cam.position).normalize().dot(nn) < .1; m.visible = heat.x > .4 && f; m.position.copy(tmp).addScaledVector(nn, .4); m.scale.setScalar(need * .034); }
       floor.visible = p > -.02; R.render(scene, cam);
       if (dt > .001 && dt < .24 && !window.__stop) { fr++; if (dt > .036) slow++; if (fr > 90) { if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - .5); api.resize(); } fr = slow = 0; } }
     },

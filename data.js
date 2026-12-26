@@ -1,5 +1,6 @@
 /* Účet, obsah pro členy a pokrok. Bez přihlášení funguje obsah zdarma a pokrok zůstává v prohlížeči. */
 import { KATALOG, ZDARMA } from './katalog.js';
+import * as S from './sklad.js';
 export { KATALOG };
 export const URL_DB = 'https://slioaqgsqyizdobjridz.supabase.co';
 const KLIC = 'sb_publishable_gF6HwVMtve0_FiCBISf4sA_N_YsVnzn'; /* veřejný klíč, práva hlídají pravidla v databázi */
@@ -21,23 +22,38 @@ export const maPristup = (id) => ucet.clen || !!ZDARMA[id];
 const cache = new Map(Object.entries(ZDARMA));
 export async function obsah(ids) {
   const chybi = ids.filter((i) => !cache.has(i));
-  if (chybi.length && ucet.clen) { const { data, error } = await sb.from('lekce_obsah').select('id,data').in('id', chybi); if (error) throw error; for (const r of data) cache.set(r.id, r.data); }
+  if (chybi.length && ucet.clen) { const { data, error } = !navigator.onLine ? { error: new Error('bez signálu') } : await sb.from('lekce_obsah').select('id,data').in('id', chybi); if (!error) for (const r of data) cache.set(r.id, r.data); else { const z = await S.cti('obsah'); if (z?.kdo === ucet.user?.id) for (const i of chybi) if (z.data[i]) cache.set(i, z.data[i]); if (chybi.some((i) => !cache.has(i))) throw error; } }
   return ids.map((i) => cache.has(i) ? { ...lekce(i), ...cache.get(i), id: i } : null);
 }
+
+/* členovi se obsah jednou denně uloží do telefonu, ať může cvičit i bez signálu */
+async function uloz_obsah() { const kdo = ucet.user?.id; if (!kdo || !ucet.clen || !navigator.onLine) return; const z = await S.cti('obsah'); if (z?.kdo === kdo && Date.now() - z.kdy < 72e6) return; const { data, error } = await sb.from('lekce_obsah').select('id,data'); if (!error && ucet.user?.id === kdo) await S.pis('obsah', { kdo, kdy: Date.now(), data: Object.fromEntries(data.map((r) => [r.id, r.data])) }); }
+
+/* ---- oblíbené a vlastní rutiny (jen v tomhle prohlížeči) ---- */
+const ctiJ = (k, v) => { try { return JSON.parse(localStorage.getItem(k)) || v; } catch { return v; } }, pisJ = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* bez uložení */ } };
+export const oblibene = () => ctiJ('oblibene', []).filter(lekce);
+export const prepniOblibene = (id) => { const L = oblibene(), on = !L.includes(id); pisJ('oblibene', on ? [...L, id] : L.filter((x) => x !== id)); return on; };
+export const rutiny = () => ctiJ('rutiny', []).map((r) => ({ ...r, ids: r.ids.filter(lekce) })).filter((r) => r.ids.length);
+export const ulozRutinu = (r) => pisJ('rutiny', [r, ...rutiny()].slice(0, 12));
+export const smazRutinu = (i) => pisJ('rutiny', rutiny().filter((_, j) => j !== i));
+export const pamet = (k, v) => v === undefined ? ctiJ(k, null) : pisJ(k, v);
 
 /* ---- přihlášení ---- */
 const slouc = (a, b) => { for (const [d, r] of Object.entries(b.dny)) { const x = a.dny[d] ||= { s: 0, k: 0, p: 0 }; x.s = Math.max(x.s, r.s); x.k = Math.max(x.k, r.k); x.p = Math.max(x.p, r.p); } a.plan = Math.max(a.plan, b.plan); for (const [i, k] of Object.entries(b.kviz)) { const x = a.kviz[i] ||= [0, 0]; x[0] = Math.max(x[0], k[0]); x[1] = Math.max(x[1], k[1]); } return a; };
 async function prihlaseno(user) {
   ucet.user = user; if (!user) { ucet.clen = false; ucet.do = null; for (const i of [...cache.keys()]) if (!ZDARMA[i]) cache.delete(i); klic = 'pokrok-host'; stav = nacti(klic); return; }
   klic = 'pokrok-' + user.id; stav = nacti(klic); const host = nacti('pokrok-host'); if (Object.keys(host.dny).length || Object.keys(host.kviz).length) { slouc(stav, { ...host, plan: 0 }); try { localStorage.removeItem('pokrok-host'); } catch { /* nic */ } }
+  const clenem = (cl) => { ucet.clen = !!cl && (!cl.plati_do || new Date(cl.plati_do) > new Date()); ucet.do = cl?.plati_do || null; }; clenem(pamet('clen-' + user.id)); if (!navigator.onLine) return; /* bez signálu platí poslední známý stav */
   const [c, p, d, k] = await Promise.all([sb.from('clenstvi').select('plati_do').maybeSingle(), sb.from('profily').select('plan_den').maybeSingle(), sb.from('pokrok').select('den,sekundy,kroky,plan'), sb.from('kviz').select('sval,spravne,spatne')]);
-  ucet.clen = !!c.data && (!c.data.plati_do || new Date(c.data.plati_do) > new Date()); ucet.do = c.data?.plati_do || null;
+  if (!c.error) { pamet('clen-' + user.id, c.data || null); clenem(c.data); if (!ucet.clen) S.smaz('obsah'); } setTimeout(uloz_obsah, 4000);
   if (p.error || d.error || k.error) { uloz(); return; }
   slouc(stav, { dny: Object.fromEntries(d.data.map((r) => [r.den, { s: r.sekundy, k: r.kroky, p: r.plan }])), plan: p.data?.plan_den || 0, kviz: Object.fromEntries(k.data.map((r) => [r.sval, [r.spravne, r.spatne]])) }); uloz();
   const jiz = Object.fromEntries(d.data.map((r) => [r.den, r.sekundy])), posli = Object.keys(stav.dny).filter((x) => (jiz[x] || 0) < stav.dny[x].s); if (posli.length) sb.from('pokrok').upsert(posli.map(radek)).then(() => {});
 }
 const radek = (den) => { const r = stav.dny[den]; return { den, sekundy: Math.min(86400, Math.round(r.s)), kroky: Math.min(2000, r.k), plan: Math.min(100, r.p) }; };
-export async function start() { let s = null; try { s = (await sb.auth.getSession()).data.session; } catch { /* bez účtu */ } try { await prihlaseno(s?.user || null); } catch (e) { console.warn('Účet se nepodařilo načíst.', e?.message); } }
+/* bez signálu platí poslední přihlášení uložené v telefonu */
+const ulozene = () => ctiJ('vlastni-tvar', null);
+export async function start() { let s = null; if (!navigator.onLine) s = ulozene(); else try { s = (await sb.auth.getSession()).data.session; } catch { /* bez účtu */ } try { await prihlaseno(s?.user || null); } catch (e) { console.warn('Účet se nepodařilo načíst.', e?.message); } }
 export async function obnov() { await prihlaseno((await sb.auth.getSession()).data.session?.user || null); }
 export async function prihlas(email, heslo) {
   const { data, error } = await sb.auth.signInWithPassword({ email, password: heslo });
@@ -50,7 +66,7 @@ export async function registruj(email, heslo, kod) {
   if (j.chyba) return HLASKY[j.chyba] || 'Registrace se nepovedla. Zkus to za chvíli znovu.'; return prihlas(email, heslo);
 }
 export async function uplatni(kod) { const { data, error } = await sb.rpc('uplatnit_kod', { kod }); if (error) return /moc/i.test(error.message) ? HLASKY.moc_pokusu : 'Kód se nepodařilo ověřit.'; if (data && new Date(data) < new Date()) return HLASKY.neplatny_kod; await obnov(); return ''; }
-export async function odhlas() { await sb.auth.signOut({ scope: 'local' }); await prihlaseno(null); }
+export async function odhlas() { await S.smaz('obsah'); await sb.auth.signOut({ scope: 'local' }); await prihlaseno(null); }
 export async function smazUcet() { const t = (await sb.auth.getSession()).data.session?.access_token; const r = await fetch(URL_DB + '/functions/v1/smazat-ucet', { method: 'POST', headers: { authorization: 'Bearer ' + t, apikey: KLIC } }).catch(() => null); if (!r?.ok) return false; try { localStorage.removeItem(klic); } catch { /* nic */ } await odhlas(); return true; }
 
 /* ---- zápis pokroku ---- */
@@ -64,4 +80,5 @@ const PRED = ['muzu', 'nastroj', 'serum', 'uhel'], GUA = [...PRED, 'gkrk', 'gcel
 const A = [['Čelo a oči', ['celo', 'oci', 'klid']], ['Tváře', ['tvare', 'usmev', 'klid']], ['Gua sha', GUA], ['Ústa a čelist', ['strany', 'rty', 'celist']], ['Krk a lymfa', ['labut', 'm-lymfa', 'm-lymfa3']], ['Gua sha', GUA], ['Lehký den', ['m-hlava', 'm-sije', 'klid']]];
 const B = [['Čelo a oči s odporem', ['k-celo', 'k-oci', 'klid']], ['Tváře s odporem', ['k-licni', 'k-usmev', 'klid']], ['Gua sha', GUA], ['Ústa a brada', ['k-rty', 'k-brada', 'm-celist']], ['Dlouhý krk', ['k-podbradek', 'k-krk', 'm-lymfa']], ['Gua sha', GUA], ['Lehký den', ['m-hlava', 'm-sije', 'klid']]];
 export const DELKA = 28;
-export const den = (n = stav.plan) => { if (!ucet.clen) return { n, nazev: 'Čelo, rty a klid', ids: ['celo', 'rty', 'klid'] }; const k = n % DELKA, w = (k < 14 ? A : B)[k % 7]; return { n: k, nazev: w[0], ids: w[1] }; };
+export const planDne = (k) => { const w = (k < 14 ? A : B)[k % 7]; return { n: k, nazev: w[0], ids: w[1] }; };
+export const den = (n = stav.plan) => { if (!ucet.clen) return { n, nazev: 'Čelo, rty a klid', ids: ['celo', 'rty', 'klid'] }; return planDne(n % DELKA); };

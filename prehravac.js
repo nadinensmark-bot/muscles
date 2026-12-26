@@ -1,5 +1,6 @@
 /* Trenažér: společné jeviště pro obličej i celou postavu, odpočet, zvuk a hlas. */
 import { zapis } from './data.js';
+import { POHYBY } from './pohyby.js';
 const $ = (i) => document.getElementById(i);
 const skript = (src) => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.append(s); });
 export const S3 = { hlava: null, telo: null, kdo: '' };
@@ -39,10 +40,10 @@ const vUkazce = () => !st.run && !st.k && !st.t;
 export const delka = (l, serie) => l.ph.reduce((a, p) => a + p.s, 0) * (serie && l.series ? l.series : 1);
 export const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
-export function spust(l, { konec, hned } = {}) { st.l = l; st.konec = konec; st.serie = false; postav(); ukaz(naTele(l, st.ph[0]) ? 'telo' : 'hlava').then(() => { if (st.l === l) { st.novy = true; faze1(); if (hned) beh(true); if (l.ph.some((p) => p.telo)) nacti('telo').catch(() => {}); } }); faze1(); }
+export function spust(l, { konec, hned } = {}) { if (st.poh || st.sv) S3[st.sv?.kde]?.prace(0, 0); st.poh = st.sv = null; st.l = l; st.konec = konec; st.serie = false; postav(); ukaz(naTele(l, st.ph[0]) ? 'telo' : 'hlava').then(() => { if (st.l === l) { st.novy = true; faze1(); if (hned) beh(true); if (l.ph.some((p) => p.telo)) nacti('telo').catch(() => {}); } }); faze1(); }
 function postav() { st.ph = faze(st.l, st.serie); st.dm = ukazka(st.l); st.k = st.t = st.dk = st.dt = 0; st.run = false; st.volne = false; ticho(); displej(false); }
 export function serie(on) { st.serie = on; postav(); faze1(); }
-export function zastav() { if (st.run) beh(false); st.l = null; ticho(); }
+export function zastav() { st.poh = null; if (st.run) beh(false); st.l = null; ticho(); }
 export function beh(on) { st.run = on; displej(on); if (!on) ticho(); faze1(); }
 export function znovuPohled() { st.volne = false; faze1(); }
 function faze1() {
@@ -74,29 +75,46 @@ let faz = 0;
 function tah(p, t, jede, dt) { if (p.stone?.show) return .4; const h = p.hands && (p.hands.L || p.hands.R || p.hands); if (!p.pasy && (h?.hold || p.hold)) return 1; if (h?.once || p.pasy) return Math.min(1, t / Math.max(1, p.s - .6)); if (p.period) { if (jede && p.s) return (t / p.period) % 1; faz = (faz + dt / p.period) % 1; return faz; } return 0; }
 const ease = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 export function tik(dt) {
-  const a = S3[S3.kdo]; if (!st.l) { a?.frame(dt, 1); return; }
+  const a = S3[S3.kdo]; if (!st.l) { if (a && st.poh && S3.kdo === st.sv?.kde) pohni(a, dt); a?.frame(dt, 1); return; }
   const uk = vUkazce(); let p, t, jede;
   if (uk) { st.dt += dt; if (st.dt >= st.dm[st.dk].s && st.dm.length > 1) { st.dk = (st.dk + 1) % st.dm.length; st.dt = 0; faze1(); } p = st.dm[st.dk]; t = st.dt; jede = st.dm.length > 1; }
   else { p = st.ph[st.k]; if (st.run && p.s) { st.t += dt; if (st.t >= p.s) { dalsiFaze(); if (!st.l) return; } else tikni(); } p = st.ph[st.k]; t = st.t; jede = st.run || !!p.s; }
   if (!a) return; if (naTele(st.l, p)) { if (S3.kdo !== 'telo') return; if (p.telo) { if (t > 1.8) a.poza(Math.floor(t / .9) % 2 ? p.telo.b : p.telo.a, false, .85); a.frame(dt); return; } a.lepit(st.l.kresba.l.map((_, i) => i < p.lep ? 1 : i === p.lep ? ease((t - 1.3) / Math.max(.5, p.s - 2.3)) : 0)); a.frame(dt); } else if (S3.kdo === 'hlava' && !naTele(st.l, p)) a.frame(dt, tah(p, t, jede, dt));
 }
 
-/* ---- sval na modelu (karta a trénink) ---- */
-const PRAZDNO = { t: '', m: null, heat: 0 };
-export async function sval(k, { znacky = true } = {}) {
-  st.l = null; const a = await ukaz(k.kde); if (!a || S3.kdo !== k.kde) return; st.volne = false; st.ukl = '';
-  if (k.kde === 'hlava') { a.oil = 0; a.znacky = znacky; a.set({ ...PRAZDNO, pasy: { m: 'sval', l: k.l } }, {}); a.view(k.v[0], k.v[1], k.v[2] ?? 1, k.v[3] ?? -1.6); } else { a.set({ m: 'sval', l: k.l, mir: 1, v: k.v, znacky }); a.poza(null, true); }
-  st.sv = k;
+/* ---- sval na modelu (karta, trénink a mapa) ---- */
+const PRAZDNO = { t: '', m: null, heat: 0 }, POH = [.6, 1.3, 1, 1.3]; // povoleno, stah, výdrž, povolit
+export const pohybSvalu = (id) => POHYBY[id];
+const nakresli = (a, k, zn, pruhy = k.l) => { if (k.kde === 'hlava') { a.znacky = zn; a.set({ ...PRAZDNO, m: mim(), head: hla(), pasy: pruhy.length ? { m: 'sval', l: pruhy, hrube: k.hrube } : null }, {}); } else a.set({ m: 'sval', l: pruhy, mir: 1, v: null, znacky: zn }); };
+const mim = () => st.poh?.p.m?.[st.poh.kam] || null, hla = () => st.poh?.p.h?.[st.poh.kam];
+/* k = kresba; id = sval; jede = rovnou předvádět pohyb; skryt = nic nekreslit (otázka); drz = nechat kameru, kde je */
+export async function sval(k, { znacky: zn = true, id = null, jede = false, skryt = false, v = null, drz = false } = {}) {
+  st.l = null; st.poh = null; st.sv = null; const a = await ukaz(k.kde); if (!a || S3.kdo !== k.kde || st.l) return; st.volne = false; st.ukl = ''; st.sv = { ...k, id, v0: v, zn }; if (k.kde === 'hlava') a.oil = 0;
+  a.prace(0, 0); if (jede && POHYBY[id]) st.poh = { p: POHYBY[id], t: 0, i: 0, kam: 0 }; const p = st.poh?.p;
+  nakresli(a, k, zn, skryt ? [] : k.l); if (k.kde === 'telo') a.poza(p?.a || null, true); if (!drz) pohledSval();
 }
-export function znacky(k, on) { const a = S3[k.kde]; if (!a) return; if (k.kde === 'hlava') a.znacky = on; else a.set({ m: 'sval', l: k.l, mir: 1, v: null, znacky: on }); }
-export function pohledSval() { const k = st.sv, a = S3[S3.kdo]; if (!k || !a) return; if (k.kde === 'hlava') a.view(k.v[0], k.v[1], k.v[2] ?? 1, k.v[3] ?? -1.6); else a.pohled(k.v); }
+export function odkryj() { const k = st.sv, a = S3[k?.kde]; if (a) { k.zn = true; nakresli(a, k, true); } }
+export function pohyb(on) {
+  const k = st.sv, a = S3[k?.kde]; if (!a) return; const p = POHYBY[k.id]; st.poh = on && p ? { p, t: POH[0], i: 0, kam: 0 } : null; a.prace(0, 0);
+  nakresli(a, k, k.zn); if (k.kde === 'telo') a.poza(on ? p.a : null, false, .8); st.volne = false; pohledSval();
+}
+function pohni(a, dt) {
+  const s = st.poh, p = s.p; s.t += dt; if (s.t < POH[s.i]) return; s.t = 0; s.i = (s.i + 1) % 4; const on = s.i === 1 || s.i === 2; if (s.i !== 1 && s.i !== 3) return; s.kam = on ? 1 : 0; a.prace(on ? 1 : 0, p.obe);
+  if (S3.kdo === 'hlava') a.vyraz(p.m[s.kam], p.h?.[s.kam]); else a.poza(on ? p.b : p.a, false, POH[s.i]);
+}
+export function znacky(on) { const k = st.sv, a = S3[k?.kde]; if (!a) return; k.zn = on; nakresli(a, k, on); }
+export function pohledSval(blizko) { const k = st.sv, a = S3[S3.kdo]; if (!k || !a) return; if (blizko === true) k.v0 = null; const v = k.v0 || (st.poh && st.poh.p.v) || k.v; if (k.kde === 'hlava') a.view(v[0], v[1], v[2] ?? 1, v[3] ?? -1.6); else a.pohled(v); }
+export const otocit = () => { st.volne = true; S3[S3.kdo]?.otocit(); };
 
-/* otáčení tažením a přiblížení */
+/* otáčení tažením, přiblížení dvěma prsty nebo kolečkem, klepnutí na model */
+export const klep = { fn: null };
 export function ovladani() {
-  hlasy(); let d = null; const v = $('view');
-  v.addEventListener('pointerdown', (e) => { if (e.target.tagName !== 'CANVAS') return; d = [e.clientX, e.clientY]; e.target.setPointerCapture(e.pointerId); });
-  v.addEventListener('pointermove', (e) => { const a = S3[S3.kdo]; if (!d || !a) return; st.volne = true; a.cam.yaw.t -= (e.clientX - d[0]) * .008; a.cam.pitch.t = Math.max(-.6, Math.min(.8, a.cam.pitch.t + (e.clientY - d[1]) * .006)); d = [e.clientX, e.clientY]; });
-  for (const n of ['pointerup', 'pointercancel']) v.addEventListener(n, () => { d = null; });
+  hlasy(); const v = $('view'), P = new Map(); let d = null, r0 = 0, start = null; const rozpeti = () => { const [a, b] = [...P.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  v.addEventListener('pointerdown', (e) => { if (e.target.tagName !== 'CANVAS') return; P.set(e.pointerId, [e.clientX, e.clientY]); try { e.target.setPointerCapture(e.pointerId); } catch { /* prst už je pryč */ } if (P.size === 2) { r0 = rozpeti(); d = start = null; } else { d = [e.clientX, e.clientY]; start = [e.clientX, e.clientY, performance.now()]; } });
+  v.addEventListener('pointermove', (e) => { const a = S3[S3.kdo]; if (!P.has(e.pointerId) || !a) return; P.set(e.pointerId, [e.clientX, e.clientY]); if (P.size === 2) { const r = rozpeti(); st.volne = true; a.priblizit(r / (r0 || r)); r0 = r; return; } if (!d) return; if (start && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 7) return; start = null; st.volne = true; a.cam.yaw.t -= (e.clientX - d[0]) * .008; a.cam.pitch.t = Math.max(-.6, Math.min(.8, a.cam.pitch.t + (e.clientY - d[1]) * .006)); d = [e.clientX, e.clientY]; });
+  for (const n of ['pointerup', 'pointercancel']) v.addEventListener(n, (e) => { P.delete(e.pointerId); if (n === 'pointerup' && start && performance.now() - start[2] < 500 && klep.fn && S3[S3.kdo]) klep.fn(e.clientX, e.clientY, S3[S3.kdo]); d = start = null; });
+  v.addEventListener('wheel', (e) => { const a = S3[S3.kdo]; if (e.target.tagName !== 'CANVAS' || !a || !matchMedia('(min-width:861px)').matches) return; e.preventDefault(); st.volne = true; a.priblizit(Math.exp(-e.deltaY * .0012)); }, { passive: false });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && st.run) displej(true); });
 }
+export const zmena = () => { for (const k of ['hlava', 'telo']) S3[k]?.resize(); };
 export function volba(k) { volby[k] = !volby[k]; try { localStorage.setItem('volby', JSON.stringify(volby)); } catch { /* nic */ } if (k === 'hlas') { ticho(); if (volby.hlas && st.l) rekni(st.ph[st.k].t); } if (S3.hlava) S3.hlava.showMuscles = volby.svaly; }

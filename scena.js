@@ -1,7 +1,7 @@
 /* 3D scéna: hlava, vlasy, tělo s rukama a kámen gua sha. Souřadnice jsou v centimetrech,
    +x je na obrazovce vpravo (postava se chová jako odraz v zrcadle), +y nahoru, +z k divákovi. */
 import * as THREE from 'three';
-import { makePasy, PASY_GLSL, makeBody2, lin } from './pasy.js';
+import { makePasy, PASY_GLSL, makeBody2, lin, podPrstem } from './pasy.js';
 
 const V3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -68,7 +68,7 @@ export function createScene(canvas) {
   }
   const key = new THREE.DirectionalLight(0xfff7f0, 2.0); key.position.set(-30, 44, 62); key.castShadow = true; key.target.position.set(0, -2, 0); scene.add(key, key.target);
   Object.assign(key.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 20, far: 150 }); key.shadow.mapSize.set(1024, 1024); key.shadow.radius = 7; key.shadow.normalBias = .12; key.shadow.bias = -.0008; key.shadow.intensity = .6;
-  const rim = new THREE.DirectionalLight(0xffffff, 1.1); rim.position.set(40, 22, -30); scene.add(rim);
+  const rim = new THREE.DirectionalLight(0xffeef0, .7); rim.position.set(40, 22, -30); scene.add(rim);
 
   const U = { heat: { value: 0 }, oil: { value: 0 }, time: { value: 0 } }, PS = makePasy(THREE);
 
@@ -109,7 +109,7 @@ export function createScene(canvas) {
 
   /* ---- kůže: společný základ pro hlavu i ruce ---- */
   function skinMaterial(head) {
-    const m = new THREE.MeshPhysicalMaterial({ color: head ? 0xffffff : SKIN, map: head ? paintSkin() : null, roughness: .5, specularIntensity: .7, clearcoat: 0, clearcoatRoughness: .2 });
+    const m = new THREE.MeshPhysicalMaterial({ color: head ? 0xffffff : SKIN, map: head ? paintSkin() : null, roughness: .5, specularIntensity: .7, clearcoat: 0, clearcoatRoughness: .34 });
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, { uHeat: U.heat, uTime: U.time, uOil: U.oil }, head ? PS.U : {});
       sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 rest;varying vec3 vO;varying vec4 vX;${head ? 'attribute vec4 ex;varying vec3 vPp,vPn;' : 'attribute float nail;'}`)
@@ -138,7 +138,7 @@ export function createScene(canvas) {
     g.setIndex(new THREE.BufferAttribute(tris, 1)); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.castShadow = cast; m.receiveShadow = true; scene.add(m); return m;
   };
   const skin = skinMaterial(true), handSkin = skinMaterial(false);
-  part(D.tri0, skin); { const m = skin.clone(); m.map = null; m.color.set(SKIN); m.onBeforeCompile = skin.onBeforeCompile; part(D.tri1, m); part.back = m; }
+  const kuze = [part(D.tri0, skin)], ray = new THREE.Raycaster(); { const m = skin.clone(); m.map = null; m.color.set(SKIN); m.onBeforeCompile = skin.onBeforeCompile; kuze.push(part(D.tri1, m)); part.back = m; for (const q of kuze) q.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 80); }
   const inside = (mat) => { mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 ex;varying float vA;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvA=ex.z;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vA;').replace('#include <opaque_fragment>', 'outgoingLight*=mix(vec3(.02,.004,.004),vec3(1.),pow(vec3(clamp(vA*1.35,0.,1.)),vec3(1.1,1.35,1.35)));\n#include <opaque_fragment>'); }; return mat; };
@@ -170,7 +170,7 @@ export function createScene(canvas) {
 
   /* ---- vlasy: hladce sčesané do drdolu ---- */
   const bunC = new THREE.Vector3(0, 14.2, -9.6), hC = new THREE.Vector3(0, 4, -1), hA = bunC.clone().sub(hC).normalize();
-  const hairMat = new THREE.MeshPhysicalMaterial({ color: 0x2a1812, roughness: .62, specularIntensity: .16, side: THREE.DoubleSide, alphaToCoverage: true });
+  const hairMat = new THREE.MeshPhysicalMaterial({ color: 0x2a1812, roughness: .62, specularIntensity: .16, side: THREE.DoubleSide, alphaToCoverage: true, transparent: true, forceSinglePass: true });
   hairMat.onBeforeCompile = (sh) => {
     sh.uniforms.uKey = { value: key.position.clone().normalize() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 sid;attribute vec3 tng;varying vec3 vS,vT,vWP,vWN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvS=sid;vT=mat3(modelMatrix)*tng;vWN=mat3(modelMatrix)*normal;vWP=(modelMatrix*vec4(position,1.)).xyz;');
@@ -200,7 +200,7 @@ export function createScene(canvas) {
   const CALM = { eyeBlink: .10, mouthSmile: .24 };
   const morphs = Object.fromEntries(S.morphs.map((n, i) => { const s = new Spring(CALM[n] || 0, 5.2 + (i % 3) * .5); return [n, Object.assign(s, { i: D['mi_' + n], d: D['md_' + n] })]; }));
   const pose = { pitch: new Spring(0, 3.1), yaw: new Spring(0, 3.1), roll: new Spring(0, 3), ex: new Spring(0, 16), ey: new Spring(0, 16) };
-  let blink = 0; const look = [0, 0], sac = [0, 0];
+  let blink = 0, uklon = 0; const look = [0, 0], sac = [0, 0];
   const neckW = new Float32Array(nv); for (let i = 0; i < nv; i++) neckW[i] = smooth(-16.5, -6.5, base[3 * i + 1] - .12 * base[3 * i + 2]);
   /* spodek krku lehce pod látku */
   const pivot = new THREE.Vector3(0, -7, -2.5), tris = [D.tri0, D.tri1, D.tri2, D.tri3, D.tri4, D.tri6], allTri = new Uint16Array(tris.reduce((s, t) => s + t.length, 0)); { let o = 0; for (const t of tris) for (const q of t) allTri[o++] = D.map[q]; }
@@ -281,7 +281,7 @@ export function createScene(canvas) {
     const m = new THREE.SkinnedMesh(g, mat); m.bind(skel, new THREE.Matrix4()); m.frustumCulled = false; m.castShadow = m.receiveShadow = true; scene.add(m); return m;
   };
   skinned('s', handSkin, 'nail');
-  const cloth = new THREE.MeshPhysicalMaterial({ color: 0xe9e0f2, roughness: .92, sheen: .5, sheenRoughness: .6, sheenColor: 0xffffff, side: THREE.DoubleSide, alphaToCoverage: true });
+  const cloth = new THREE.MeshPhysicalMaterial({ color: 0xe9e0f2, roughness: .92, sheen: .25, sheenRoughness: .6, sheenColor: 0xffffff, side: THREE.DoubleSide, alphaToCoverage: true, transparent: true, forceSinglePass: true });
   cloth.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest;attribute float hem;varying vec3 vO;varying float vH;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO=rest;vH=hem;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vO;varying float vH;${NOISE}`)
@@ -384,19 +384,19 @@ export function createScene(canvas) {
   }
 
   /* ---- tejpy a svaly na obličeji ---- */
-  const MZ = makeBody2(THREE, 'Z', '#3f8f82'), MU = makeBody2(THREE, 'Ú', '#7a62b8'), pHeat = new Spring(0, 4); let strips = [], lay = -1, stripKey = '', marks = [];
+  const MZ = makeBody2(THREE, 'Z', '#3f8f82'), MU = makeBody2(THREE, 'Ú', '#7a62b8'), pHeat = new Spring(0, 4), prace = new Spring(0, 4); let strips = [], lay = -1, stripKey = '', marks = [];
   function setStrips(q) {
     lay = q?.lep ?? -1; const k = q ? q.m + JSON.stringify(q.l) : ''; if (k === stripKey) return; stripKey = k; for (const m of marks) scene.remove(m.s); marks = []; strips = [];
     if (!q) return; PS.U.pMode.value = q.m === 'tejp' ? 0 : 1; pHeat.x = pHeat.v = 0; pHeat.t = 1;
     q.l.forEach((s, i) => { for (const side of s.jen ? [s.jen] : s.both === 0 ? [1] : [1, -1]) {
-      const A = path(side > 0 ? s.p : mirror(s.p)), n = Math.min(12, Math.max(4, Math.round(s.p.length * 3))), a = Array.from({ length: n + 1 }, (_, j) => A[Math.round(j * 32 / n)]), S1 = { i, a, w: s.w, c: lin(s.c || '#e58a92'), hl: s.hl, cp: q.m === 'tejp' ? false : s.cp, k: 1, p: [], n: [] }; strips.push(S1);
+      const A = path(side > 0 ? s.p : mirror(s.p)), n = Math.min(12, Math.max(q.hrube ? 2 : 4, Math.round(s.p.length * (q.hrube ? 1.4 : 3)))), a = Array.from({ length: n + 1 }, (_, j) => A[Math.round(j * 32 / n)]), S1 = { i, a, w: s.w, c: lin(s.c || '#e58a92'), hl: s.hl, cp: q.m === 'tejp' ? false : s.cp, k: 1, p: [], n: [] }; strips.push(S1);
       if (q.m === 'sval') for (const [j, M, on] of [[0, MZ, s.z], [n, MU, s.u]]) if (on !== 0 && side > 0) { const sp = new THREE.Sprite(M); sp.renderOrder = 5; scene.add(sp); marks.push({ s: sp, S: S1, j }); }
     } });
   }
   function drawStrips(u, need) {
     if (!strips.length) { PS.U.pN.value = 0; return; }
     for (const S1 of strips) { S1.p = []; S1.n = []; for (const a of S1.a) { read(a, p1, n1); S1.p.push([p1.x, p1.y, p1.z]); S1.n.push([n1.x, n1.y, n1.z]); } S1.k = lay < 0 || S1.i < lay ? 1 : S1.i === lay ? jerk(u) : 0; }
-    PS.set(strips); PS.U.pHeat.value = pHeat.x * (api.reduced ? .92 : .88 + .06 * Math.sin(U.time.value * 2.4));
+    prace.step(1 / 60); PS.U.pW.value.set(prace.x, prace.x * (api.obe ? 1 : 0)); PS.set(strips); PS.U.pHeat.value = pHeat.x * (api.reduced ? .92 : .88 + .06 * Math.sin(U.time.value * 2.4));
     for (const m of marks) { p1.fromArray(m.S.p[m.j]); n1.fromArray(m.S.n[m.j]); m.s.position.copy(p1).addScaledVector(n1, .5); p2.copy(p1).sub(camera.position).normalize(); m.s.visible = pHeat.x > .4 && api.znacky !== false && p2.dot(n1) < .15; m.s.scale.setScalar(need * .036); }
   }
 
@@ -424,12 +424,24 @@ export function createScene(canvas) {
     cam, U, arms, reduced: false, showMuscles: true, resize, skip: false, znacky: true,
     set(ph, step) {
       const m = ph.m || {}; for (const n in morphs) morphs[n].t = n in m ? m[n] : n === 'eyeBlink' && (m.eyeWide || m.eyeSquint) ? 0 : n === 'mouthSmile' && ph.m ? 0 : CALM[n] || 0;
-      pose.pitch.t = (ph.head?.[0] || 0) * Math.PI / 180; pose.yaw.t = (ph.head?.[1] || 0) * Math.PI / 180; look[0] = (ph.look?.[0] || 0) * Math.PI / 180; look[1] = (ph.look?.[1] || 0) * Math.PI / 180;
+      pose.pitch.t = (ph.head?.[0] || 0) * Math.PI / 180; pose.yaw.t = (ph.head?.[1] || 0) * Math.PI / 180; uklon = (ph.head?.[2] || 0) * Math.PI / 180; look[0] = (ph.look?.[0] || 0) * Math.PI / 180; look[1] = (ph.look?.[1] || 0) * Math.PI / 180;
       handSpec = ph.hands ? (ph.hands.L || ph.hands.R ? { 1: ph.hands.L, '-1': ph.hands.R } : { 1: ph.hands, '-1': ph.hands }) : null; stoneSpec = ph.stone || null; setZones(ph.zones || step.zones || []); setStrips(ph.pasy || step.pasy); heatGoal = ph.heat ?? 1;
       const gs = ph.stone && !ph.stone.show ? [ph.stone.side < 0 ? mirror(ph.stone.p) : ph.stone.p] : handSpec ? [1, -1].filter((k) => handSpec[k] && handSpec[k].p.length > 1 && (handSpec[k].tah ?? handSpec[k].pose === 'dlan') && !handSpec[k].hold).map((k) => (k > 0 ? handSpec[k].p : mirror(handSpec[k].p))) : []; guides.forEach((G, i) => { if (gs[i]) G.P = path(gs[i]); G.a.t = gs[i] ? 1 : 0; });
       for (const A of arms) { const k = keyOf(A); if (k !== A.key) { A.key = k; A.from = A.st; A.t = 0; A.dur = k ? 1.05 : .95; } }
       dirty = true;
     },
+    /* jen mimika a hlava, kresba na kůži zůstane */
+    vyraz(m, head) { m ||= {}; for (const n in morphs) morphs[n].t = n in m ? m[n] : CALM[n] || 0; pose.pitch.t = (head?.[0] || 0) * Math.PI / 180; pose.yaw.t = (head?.[1] || 0) * Math.PI / 180; uklon = (head?.[2] || 0) * Math.PI / 180; },
+    /* svaly, které leží pod prstem */
+    najdi(x, y, K, vule = .45) {
+      const r = canvas.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), camera); const h = ray.intersectObjects(kuze, false)[0]; if (!h) return null;
+      const s = h.point.x < 0 ? -1 : 1, body = (p) => { const A = path(s > 0 ? p : mirror(p)), o = { p: [], n: [] }; for (let j = 0; j <= 8; j++) { read(A[Math.round(j * (A.length - 1) / 8)], p1, n1); o.p.push(p1.toArray()); o.n.push(n1.toArray()); } return o; };
+      return podPrstem(h.point.toArray(), h.face.normal.toArray(), K.map((k) => ({ id: k.id, l: k.l.map((q) => ({ ...body(q.p), w: q.w, hl: q.hl })) })), vule);
+    },
+    priblizit(k) { cam.zoom.t = Math.min(2.6, Math.max(.8, cam.zoom.t * k)); },
+    otocit() { cam.yaw.t = cam.yaw.t > .1 ? -.85 : .85; },
+    /* jak moc sval zrovna pracuje, 0–1 */
+    prace(x, obe) { prace.t = x; api.obe = obe; },
     view(yaw, pitch, zoom = 1, y = -1.6) { cam.yaw.t = yaw; cam.pitch.t = pitch; cam.zoom.t = zoom; cam.y.t = y; },
     snap() { for (const s of [...Object.values(morphs), ...Object.values(pose), cam.yaw, cam.pitch, cam.zoom, cam.y]) { s.x = s.t; s.v = 0; } for (const A of arms) { A.t = A.dur; A.sm = null; } pHeat.x = 1; dirty = true; },
     frame(dt, u) {
@@ -438,11 +450,11 @@ export function createScene(canvas) {
       /* drobný život: dech, mžikání, pohledy */
       if (!api.reduced) { nextSac -= dt; if (nextSac < 0) { nextSac = .9 + Math.random() * 2; sac[0] = (Math.random() - .5) * .07; sac[1] = (Math.random() - .5) * .035; } }
       pose.ex.t = look[0] + sac[0] - pose.yaw.x * .1; pose.ey.t = look[1] + sac[1]; const br = api.reduced ? 0 : Math.sin(T * 1.35) * .006, ro = api.reduced ? 0 : Math.sin(T * .55) * .008;
-      const bp = pose.pitch.t; pose.pitch.t = bp + br; pose.roll.t = ro; for (const n in pose) move = pose[n].step(dt) || move; pose.pitch.t = bp;
+      const bp = pose.pitch.t; pose.pitch.t = bp + br; pose.roll.t = ro - uklon; for (const n in pose) move = pose[n].step(dt) || move; pose.pitch.t = bp;
       nextBlink -= dt; if (nextBlink < 0 && !api.reduced) { bt = 0; nextBlink = 2.6 + Math.random() * 3.4; } if (bt >= 0) { bt += dt; blink = bt < .09 ? smooth(0, .09, bt) : 1 - smooth(.12, .32, bt); if (bt > .32) { bt = -1; blink = 0; } move = true; }
       if (move) deform();
       if (zoneNext) { heat.t = 0; if (heat.x < .04) { applyZones(zoneNext); zoneNext = null; } } if (!zoneNext) heat.t = api.showMuscles ? heatGoal : 0; heat.step(dt); U.heat.value = heat.x;
-      U.oil.value += ((api.oil || 0) - U.oil.value) * (1 - Math.exp(-dt * 1.4)); const o = U.oil.value; skin.clearcoat = part.back.clearcoat = .3 * o; handSkin.clearcoat = .14 * o;
+      U.oil.value += ((api.oil || 0) - U.oil.value) * (1 - Math.exp(-dt * 1.4)); const o = U.oil.value; skin.clearcoat = part.back.clearcoat = .24 * o; handSkin.clearcoat = .14 * o;
       for (const A of arms) {
         A.t = Math.min(A.dur, A.t + dt); const goal = armTarget(A, u) || restState(A), k = jerk(A.t / A.dur); A.st = A.from && k < 1 ? mixState(A.from, goal, k, 5, A.side) : goal; bones[A.id('upperarm01')].position.copy(J[A.id('upperarm01')]).sub(J[B.parent[A.id('upperarm01')]]);
         /* poslední vyhlazení: ruka má setrvačnost, směr se nikdy nezlomí v jednom snímku */

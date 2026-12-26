@@ -16,9 +16,17 @@
 <div id="str"></div>
 <main id="cv" hidden>
 <section id="stage" aria-label="Trenažér">
-  <header><div><a class="zpet" id="zpet" href="#/oblicej">Zpět</a><h1 id="nadpis"></h1></div>
-    <div class="opts"><button id="o-svaly">Svaly</button><button id="o-zvuk">Zvuk</button><button id="o-hlas" hidden>Hlas</button><button id="o-znacky" hidden>Značky</button><button id="o-reset">Srovnat</button></div></header>
-  <div id="view"><canvas id="c-hlava" role="img" aria-label="3D hlava předvádí právě vybraný krok. Tažením do stran ji otočíš."></canvas><canvas id="c-telo" hidden role="img" aria-label="3D postava. Tažením do stran ji otočíš."></canvas><div id="load">Chystám 3D model…</div><div id="warn" hidden tabindex="0"></div><p id="chips"></p></div>
+  <header><a class="zpet" id="zpet" href="#/oblicej">Zpět</a>
+    <div class="opts"><button id="o-zrcadlo" aria-label="Zrcadlo" title="Zrcadlo"><svg viewBox="0 0 24 24"><path d="M4 8.500V5h3.500M16.500 5H20v3.500M20 15.500V19h-3.500M7.500 19H4v-3.500"/><circle cx="12" cy="12" r="3.600"/></svg><span>Zrcadlo</span></button>
+    <button id="o-svaly" aria-label="Svaly" title="Svaly"><svg viewBox="0 0 24 24"><path d="M4 17c0-7 3-12 6-12 1.500 0 2 1 1.500 2.500L10 10c3-1.500 10-.500 10 4.500 0 3-3 4.500-7 4.500-3.500 0-6-.500-9-2z"/></svg><span>Svaly</span></button>
+    <button id="o-pohyb" aria-label="Pohyb" title="Pohyb" hidden><svg viewBox="0 0 24 24"><path d="M4.500 10A8 8 0 0 1 19 8M19.500 14A8 8 0 0 1 5 16M19.500 4v4.500H15M4.500 20v-4.500H9"/></svg><span>Pohyb</span></button>
+    <button id="o-znacky" aria-label="Značky" title="Značky" hidden><svg viewBox="0 0 24 24"><path d="M12 21s6.500-6 6.500-11a6.500 6.500 0 0 0-13 0c0 5 6.500 11 6.500 11z"/><circle cx="12" cy="10" r="2.200"/></svg><span>Značky</span></button>
+    <button id="o-zvuk" aria-label="Zvuk" title="Zvuk"><svg viewBox="0 0 24 24"><path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4.200 4.200 0 0 1 0 6"/></svg><span>Zvuk</span></button>
+    <button id="o-hlas" aria-label="Hlas" title="Hlas" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16v11.500H10.500L6 20v-3.500H4z"/></svg><span>Hlas</span></button>
+    <button id="o-reset" aria-label="Srovnat" title="Srovnat"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span>Srovnat</span></button>
+    <button id="o-srdce" aria-label="Oblíbené" title="Oblíbené"><svg viewBox="0 0 24 24"><path d="M12 20S4.500 15.500 4.500 9.800A4.100 4.100 0 0 1 12 7.500a4.100 4.100 0 0 1 7.500 2.300C19.500 15.500 12 20 12 20z"/></svg><span>Oblíbené</span></button></div>
+    <h1 id="nadpis"></h1></header>
+  <div id="view"><canvas id="c-hlava" role="img" aria-label="3D hlava předvádí právě vybraný krok. Tažením do stran ji otočíš."></canvas><canvas id="c-telo" hidden role="img" aria-label="3D postava. Tažením do stran ji otočíš."></canvas><video id="kamera" playsinline muted hidden aria-label="Obraz z tvojí přední kamery"></video><p id="hlaska" role="status" hidden></p><div id="load">Chystám 3D model…</div><div id="warn" hidden tabindex="0"></div><p id="chips"></p></div>
   <div id="play">
     <div class="now"><div><p id="rep"></p><p id="say" aria-live="polite"></p><span id="tah" hidden></span></div><div id="sec" aria-hidden="true"></div></div>
     <div id="bar" aria-hidden="true"></div>
