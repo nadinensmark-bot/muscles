@@ -6,7 +6,7 @@ const MAN = ['Manuály Pavly Skolil', ''];
 export const SEKCE = {
   oblicej: { name: 'Obličej', popis: 'Jóga, masáže a gua sha', skupiny: ['joga', 'kurz', 'lymfa', 'rano', 'ocima', 'priprava', 'guasha', 'bukalni', 'banky'] },
   tejpovani: { name: 'Tejpování', popis: 'Obličej i zbytek těla', skupiny: ['oblicej', 'telo'] },
-  svaly: { name: 'Svaly', popis: 'Bonus pro maséry', skupiny: ['hlava', 'krk', 'zada', 'hrudnik', 'paze', 'panev', 'noha'] },
+  svaly: { name: 'Svaly', popis: 'Nástavba pro maséry', skupiny: ['hlava', 'krk', 'zada', 'hrudnik', 'paze', 'panev', 'noha'] },
 };
 export const METODY = {
   joga: { name: 'Základní jóga', popis: 'Devět cviků, žádné pomůcky. Začni tady.',

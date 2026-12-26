@@ -18,13 +18,14 @@ const obrazek = (l) => { const L = D.skupina(l.sekce, l.skupina); return dlazdic
 const KARTY = ['joga', 'kurz', 'lymfa', 'rano', 'ocima', 'priprava', 'guasha', 'bukalni', 'banky', 'oblicej', 'telo'], kartaObr = (g) => dlazdice('karty', KARTY.indexOf(g), KARTY.length);
 const cesta = (l) => `#/${l.sekce === 'svaly' ? 'sval' : 'lekce'}/${l.id}`;
 const radek = (l) => `<li class="rad"><a href="${cesta(l)}">${obrazek(l)}<b>${l.nazev}</b><small>${l.podtitul || ''}</small><span class="k">${l.delka ? min(l.delka) : l.sekce === 'svaly' ? '' : 'vlastním tempem'}${D.maPristup(l.id) ? '' : ZAMEK}</span></a></li>`;
-const dlazka = (l) => `<li><a href="${cesta(l)}">${obrazek(l)}<b>${l.nazev}</b><small lang="la">${l.podtitul}</small>${D.maPristup(l.id) ? '' : ZAMEK}</a></li>`;
+const dlazka = (l) => `<li><a href="${cesta(l)}">${obrazek(l)}<b>${l.nazev}</b><small lang="la">${l.podtitul}</small>${D.maPristup(l.id) ? '' : ZAMEK.replace('pro členy', 'jen s nástavbou')}</a></li>`;
 const soucet = (ids) => ids.reduce((a, i) => a + D.lekce(i).delka, 0);
 const barva = (s) => { document.body.dataset.sekce = s; };
 let fronta = null, kviz = null, konecMapy = null;
 
 /* ---- úvodní obrazovky sekcí ---- */
 function sekce(s) {
+  if (s === 'svaly' && !D.ucet.svaly) return nabidka();
   const S = SEKCE[s]; let hero, telo;
   if (s === 'oblicej') {
     const d = D.den(), dnes = D.pokrok().dny[D.dnes()]?.p, sec = d.ids.reduce((a, i) => a + D.lekce(i).delka, 0);
@@ -36,6 +37,13 @@ function sekce(s) {
   str.innerHTML = `<div class="hero"><div class="wrap"><div class="tx">${hero}</div><img src="obr/${s}.webp" alt="" width="860" height="860"></div></div><div class="wrap">${telo}<p class="pozn" style="padding:28px 0">Aplikace nenahrazuje lékaře ani fyzioterapeuta. Když něco bolí, přestaň.</p></div>`;
   if (s === 'svaly') { const f = () => { const q = ($('hled').value || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''); const n = (x) => x.toLowerCase().normalize('NFD').replace(/\p{M}/gu, ''); const H = S.skupiny.map((g) => { const L = D.skupina(s, g).filter((l) => !q || n(l.nazev + ' ' + l.podtitul + ' ' + jmenoSkupiny(s, g)).includes(q)); return L.length ? `<section class="sek"><h2>${jmenoSkupiny(s, g)}</h2><ul class="dl">${L.map(dlazka).join('')}</ul></section>` : ''; }).join(''); $('seznam').innerHTML = H || '<p class="sek">Takový sval tu nemám. Zkus jiné slovo.</p>'; }; $('hled').oninput = f; f(); }
 }
+/* svaly nejsou součást aplikace ani členství: bez nástavby jen řeknu, co v ní je, a ukážu karty zdarma */
+function nabidka() {
+  const V = D.KATALOG.filter((l) => l.sekce === 'svaly'), U = V.filter((l) => l.zdarma);
+  str.innerHTML = `<div class="hero"><div class="wrap"><div class="tx"><a class="zpet" href="#/ja">‹ Já</a><h1>Svaly pro masáže</h1><p>Nástavba pro maséry. Není v aplikaci ani v členství, odemyká se zvlášť.</p><a class="cta" href="#/sval/${U[0].id}">Mrknout na ukázku</a></div><img src="obr/svaly.webp" alt="" width="860" height="860"></div></div><div class="wrap">
+  <section class="sek">${nastavba()}</section><section class="sek"><h2>Ukázka zdarma</h2><p>${tvar(U.length, 'karta', 'karty', 'karet')} z ${V.length}. Můžeš si z nich zkusit i <a href="#/trenink">trénink</a>.</p><ul class="dl">${U.map(dlazka).join('')}</ul></section><section class="sek"><h2>${METODY.svaly.nenadpis}</h2></section>${blokNe(METODY.svaly)}<p class="pozn" style="padding:28px 0">Aplikace nenahrazuje lékaře ani fyzioterapeuta.</p></div>`;
+}
+const nastavba = () => `<div class="clen"><h2>Co nástavba odemkne</h2><ul><li>${D.KATALOG.filter((l) => l.sekce === 'svaly').length} svalů na 3D těle, česky i latinsky</li><li>poloha, začátek, úpon, funkce a proč bývá přetížený</li><li>mapa, kde klepneš na tělo a řeknu ti, co tam leží</li><li>trénink ze všech svalů</li></ul>${D.ucet.user ? KOD('Máš kód na nástavbu? Sem s ním.') : '<p>Zatím jen na kód. Platit se tu ještě nedá.</p><div class="dva"><a class="cta" href="#/registrace">Mám kód</a><a class="tich" href="#/prihlaseni">Přihlásit se</a></div>'}</div>`;
 /* tři zkratky na úvodu: rutina na míru, plán, oblíbené */
 function rychle() {
   const d = D.den(), O = D.oblibene().map(D.lekce), n = D.rutiny().length;
@@ -61,7 +69,7 @@ function jeviste(rezim, nadpis, zpet, tl = rezim === 'sval' ? ['pohyb', 'znacky'
 let cas = 0; const hlaska = (x) => { clearTimeout(cas); $('hlaska').textContent = x; $('hlaska').hidden = !x; if (x) cas = setTimeout(() => hlaska(''), 6000); };
 async function zrcadlo(on) { if (!on && !Z.bezi()) return; if (on) { const x = await Z.zapni(); if (x) return hlaska(x); if ($('cv').hidden || $('stage').className) return Z.vypni(); } else Z.vypni(); $('view').classList.toggle('zrc', on); $('kamera').hidden = !on; $('o-zrcadlo').setAttribute('aria-pressed', on); P.zmena(); }
 const srdce = (id) => { $('o-srdce').dataset.id = id; $('o-srdce').setAttribute('aria-pressed', D.oblibene().includes(id)); };
-const zamceno = (l) => { str.hidden = false; $('cv').hidden = true; str.innerHTML = `<div class="wrap" style="padding-top:28px;padding-bottom:40px"><a class="zpet" href="#/${l.sekce === 'svaly' ? 'svaly' : `skupina/${l.sekce}/${l.skupina}`}">‹ Zpět</a><h1 style="margin:8px 0 18px">${l.nazev}</h1>${clenstvi('Tahle lekce je pro členy')}</div>`; };
+const zamceno = (l) => { str.hidden = false; $('cv').hidden = true; str.innerHTML = `<div class="wrap" style="padding-top:28px;padding-bottom:40px"><a class="zpet" href="#/${l.sekce === 'svaly' ? 'svaly' : `skupina/${l.sekce}/${l.skupina}`}">‹ Zpět</a><h1 style="margin:8px 0 18px">${l.nazev}</h1>${l.sekce === 'svaly' ? '<p style="margin-bottom:18px">Tuhle kartu odemkne nástavba Svaly pro masáže. V členství není.</p>' + nastavba() : clenstvi('Tahle lekce je pro členy')}</div>`; };
 async function lekce(id) {
   const l = D.lekce(id); if (!l) return jdi('#/oblicej'); barva(l.sekce); if (!D.maPristup(id)) return zamceno(l);
   if (!fronta || !fronta.ids.includes(id)) fronta = { ids: D.skupina(l.sekce, l.skupina).filter((x) => D.maPristup(x.id)).map((x) => x.id), hotovo: {}, zpet: [`#/skupina/${l.sekce}/${l.skupina}`, METODY[l.skupina].name] };
@@ -89,7 +97,7 @@ async function pustFrontu(ids, zpet, nazev, plan, vlastni) { const L = ids.filte
 async function sval(id) {
   const l = D.lekce(id); if (!l) return jdi('#/svaly'); barva('svaly'); if (!D.maPristup(id)) return zamceno(l); P.zastav(); jeviste('sval', l.nazev, ['#/svaly', 'Svaly']);
   const [o] = await D.obsah([id]).catch(() => [null]); if (location.hash !== '#/sval/' + id) return; if (!o) { $('bok').innerHTML = '<p>Kartu se nepodařilo načíst. Zkontroluj připojení.</p>'; return; }
-  zn = true; poh = !matchMedia('(prefers-reduced-motion:reduce)').matches; srdce(id); prepinace(); P.sval(o.kresba, { id, jede: poh }); const L = D.skupina('svaly', o.skupina).filter((x) => D.maPristup(x.id)), i = L.findIndex((x) => x.id === id), n = L[(i + 1) % L.length], k = D.pokrok().kviz[id];
+  zn = true; poh = !matchMedia('(prefers-reduced-motion:reduce)').matches; srdce(id); prepinace(); P.sval(o.kresba, { id, jede: poh }); const L = D.KATALOG.filter((x) => x.sekce === 'svaly' && (D.ucet.svaly ? x.skupina === l.skupina : x.zdarma)), i = L.findIndex((x) => x.id === id), n = L[(i + 1) % L.length], k = D.pokrok().kviz[id];
   $('bok').innerHTML = `<div class="karta"><div><h2>${o.cz}</h2><p class="lat" lang="la">${o.lat}</p></div><dl><dt>Poloha</dt><dd>${o.kde}</dd><dt><span class="zn z">Z</span>Začátek</dt><dd>${o.z}</dd><dt><span class="zn u">Ú</span>Úpon</dt><dd>${o.u}</dd><dt>Funkce</dt><dd>${o.f} <span class="pozn">Model ti to předvádí.</span></dd></dl><div class="proc"><h3>Proč bývá přetížený</h3><p>${o.proc}</p>${o.praxe ? '<p class="pozn" style="margin-top:6px">Běžná zkušenost z praxe, přímou studii k tomu nemám.</p>' : ''}</div>${k ? `<p>V tréninku máš u tohohle svalu ${k[0]}× správně a ${k[1]}× vedle.</p>` : ''}<div class="dva"><a class="cta" href="#/sval/${n.id}">Další: ${n.nazev.toLowerCase()}</a><a class="tich" href="#/trenink">Trénovat</a></div>${o.kresba.l.some((x) => x.hl) ? '<p class="pozn">Pruhovaně jsou svaly, které leží v hloubce.</p>' : ''}<p class="pozn">Kresba ukazuje polohu a směr vláken zjednodušeně, není to anatomický atlas.</p>${zdroje(o.zdroje)}</div>`;
 }
 let zn = true, poh = true;
@@ -122,9 +130,9 @@ function plan(b) {
 /* ---- oblíbené ---- */
 function oblibene() {
   const O = D.oblibene().map(D.lekce), U = D.rutiny(), C = O.filter((l) => l.sekce !== 'svaly' && l.delka && D.maPristup(l.id));
-  str.innerHTML = `<div class="hero uz"><div class="wrap"><div class="tx"><a class="zpet" href="#/oblicej">‹ Obličej</a><h1>Moje oblíbené</h1><p>${O.length || U.length ? 'Tvoje výběrovka. Leží jen v tomhle prohlížeči.' : 'Zatím prázdno. U každé lekce i svalu je nahoře srdíčko.'}</p>${C.length > 1 ? '<button class="cta" data-akce="obl">Přehrát všechny lekce</button>' : O.length || U.length ? '' : '<a class="cta" href="#/rutina">Namíchat rutinu</a>'}</div>${dlazdice('karty', 7, KARTY.length)}</div></div><div class="wrap" style="padding-bottom:40px">
+  str.innerHTML = `<div class="hero uz"><div class="wrap"><div class="tx"><a class="zpet" href="#/oblicej">‹ Obličej</a><h1>Moje oblíbené</h1><p>${O.length || U.length ? 'Tvoje výběrovka. Leží jen v tomhle prohlížeči.' : 'Zatím prázdno. U každé lekce je nahoře srdíčko.'}</p>${C.length > 1 ? '<button class="cta" data-akce="obl">Přehrát všechny lekce</button>' : O.length || U.length ? '' : '<a class="cta" href="#/rutina">Namíchat rutinu</a>'}</div>${dlazdice('karty', 7, KARTY.length)}</div></div><div class="wrap" style="padding-bottom:40px">
   ${U.length ? `<section class="sek"><h2>Rutiny</h2><ul>${U.map((r, i) => `<li class="rad rut"><button data-rut="${i}">${obrazek(D.lekce(r.ids[0]))}<b>${h(r.n)}</b><small>${tvar(r.ids.length, 'lekce', 'lekce', 'lekcí')}</small></button><button class="odk" data-smaz="${i}" aria-label="Smazat rutinu ${h(r.n)}">Smazat</button></li>`).join('')}</ul></section>` : ''}
-  ${O.length ? `<section class="sek"><h2>Lekce a svaly</h2><ul>${O.map(radek).join('')}</ul></section>` : ''}</div>`;
+  ${O.length ? `<section class="sek"><h2>${O.some((l) => l.sekce === 'svaly') ? 'Lekce a svaly' : 'Lekce'}</h2><ul>${O.map(radek).join('')}</ul></section>` : ''}</div>`;
   str.querySelectorAll('[data-rut]').forEach((b) => { b.onclick = () => { const r = U[+b.dataset.rut]; pustFrontu(r.ids, ['#/oblibene', 'Oblíbené'], r.n); }; }); str.querySelectorAll('[data-smaz]').forEach((b) => { b.onclick = () => { D.smazRutinu(+b.dataset.smaz); oblibene(); }; });
 }
 
@@ -137,7 +145,8 @@ function pripominka(hm) {
 }
 
 /* ---- já: účet, členství, pokrok ---- */
-const clenstvi = (n) => `<section class="clen"><h2>${n}</h2><ul><li>všech ${D.KATALOG.filter((l) => l.sekce === 'oblicej').length} lekcí na obličej a plán na 28 dní</li><li>tejpování obličeje i těla, ${D.KATALOG.filter((l) => l.sekce === 'tejpovani').length} míst</li><li>${D.KATALOG.filter((l) => l.sekce === 'svaly').length} svalů a trénink ze všech</li></ul>${D.ucet.user ? `<p>Máš pozvánkový kód? Sem s ním.</p><form id="f-kod"><label>Kód<input name="kod" required autocomplete="off" autocapitalize="characters"></label><p class="chyba" role="alert"></p><button class="cta">Odemknout</button></form>` : '<p>Zatím jen na pozvánku. Platit se tu ještě nedá.</p><div class="dva"><a class="cta" href="#/registrace">Mám kód</a><a class="tich" href="#/prihlaseni">Přihlásit se</a></div>'}</section>`;
+const KOD = (t) => `<p>${t}</p><form class="f-kod"><label>Kód<input name="kod" required autocomplete="off" autocapitalize="characters"></label><p class="chyba" role="alert"></p><button class="cta">Odemknout</button></form>`;
+const clenstvi = (n) => `<section class="clen"><h2>${n}</h2><ul><li>všech ${D.KATALOG.filter((l) => l.sekce === 'oblicej').length} lekcí na obličej a plán na 28 dní</li><li>tejpování obličeje i těla, ${D.KATALOG.filter((l) => l.sekce === 'tejpovani').length} míst</li></ul>${D.ucet.user ? KOD('Máš pozvánkový kód? Sem s ním.') : '<p>Zatím jen na pozvánku. Platit se tu ještě nedá.</p><div class="dva"><a class="cta" href="#/registrace">Mám kód</a><a class="tich" href="#/prihlaseni">Přihlásit se</a></div>'}</section>`;
 function ja() {
   const s = D.pokrok(), U = D.ucet, R = Object.values(s.dny), m = Math.round(R.reduce((a, r) => a + r.s, 0) / 60); let rada = 0; { const x = new Date(); if (!s.dny[D.dnes(x)]) x.setDate(x.getDate() - 1); while (s.dny[D.dnes(x)]) { rada++; x.setDate(x.getDate() - 1); } }
   const kal = Array.from({ length: 28 }, (_, i) => { const x = new Date(); x.setDate(x.getDate() - 27 + i); return [x.getDate(), s.dny[D.dnes(x)], i === 27]; }), kv = Object.values(s.kviz).reduce((a, k) => [a[0] + k[0], a[1] + k[1]], [0, 0]), c = (n, a, b, d) => `<div><b>${n}</b>${tvar(n, a, b, d).replace(/^\d+ /, '')}</div>`;
@@ -146,8 +155,9 @@ function ja() {
   <section class="sek"><h2>Fotky před a po</h2><div id="foto"></div></section>
   <section class="sek"><h2>Připomínka</h2><p>Denně, 28 dní v kuse. Zvonit bude tvůj kalendář, ne já.</p><div class="dva" style="align-items:end"><label>V kolik<input type="time" id="kdy" value="${h(D.pamet('pripominka') || '07:30')}"></label><a class="cta" id="kal-g" target="_blank" rel="noopener">Google kalendář</a><button class="tich" id="kal-i">Apple a ostatní</button></div></section>
   <section class="sek">${U.user ? `<h2>Účet</h2><p>${h(U.user.email)}</p>${U.clen ? `<p style="color:inherit"><b>Členství máš${U.do ? ' do ' + new Date(U.do).toLocaleDateString('cs-CZ') : ' bez omezení'}.</b></p>` : clenstvi('Co odemkne členství')}<div class="dva" style="margin-top:18px"><button class="tich" data-akce="odhlasit">Odhlásit</button><button class="tich" data-akce="smazat">Smazat účet</button></div><p class="chyba" id="smaz-info" role="alert" style="margin-top:14px;max-width:460px"></p>` : clenstvi('Co odemkne členství')}</section>
+  <section class="sek"><h2>Nástavba: svaly pro masáže</h2>${U.svaly ? `<p><b>Máš ji${U.svalyDo ? ' do ' + new Date(U.svalyDo).toLocaleDateString('cs-CZ') : ' bez omezení'}.</b> Najdeš ji dole v liště.</p>` : `<p>Pro maséry, ${D.KATALOG.filter((l) => l.sekce === 'svaly').length} svalů na 3D těle a trénink. V členství není, odemyká se zvlášť.</p><a class="tich" href="#/svaly">Co v ní je</a>`}</section>
   <section class="sek"><h2>Co si o tobě ukládám</h2><p>${U.user ? 'E-mail, zašifrované heslo, dny a minuty cvičení a výsledky tréninku svalů. Leží to v databázi v EU. Smazáním účtu to zmizí všechno.' : 'Bez účtu nic. Pokrok zůstává jen v tomhle prohlížeči.'} Fotky, oblíbené a rutiny leží jen v tomhle telefonu nebo počítači a obraz ze zrcadla se neukládá vůbec. Když smažeš data prohlížeče, zmizí i ony.</p></section>
-  <p class="pozn">Plán na 28 dní je můj návrh, odborník ho zatím nekontroloval. 3D hlava: ICT-FaceKit (USC ICT, licence MIT). Tělo a ruce: MakeHuman / MPFB (CC0).</p></div>`;
+  <p class="pozn">Plán na 28 dní je můj návrh, odborník ho zatím nekontroloval. Pleť, vlasy a oblečení postavy jsou z obrázků od umělé inteligence, skutečný člověk to není. Tvar hlavy: ICT-FaceKit (USC ICT, licence MIT). Tělo a ruce: MakeHuman / MPFB (CC0).</p></div>`;
   Z.galerie($('foto'), U.user?.id || 'host'); const kd = $('kdy'), f = () => { if (!kd.value) return; D.pamet('pripominka', kd.value); $('kal-g').href = pripominka(kd.value).google; }; kd.onchange = f; f();
   $('kal-i').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([pripominka(kd.value || '07:30').ics], { type: 'text/calendar' })); a.download = 'face-joga.ics'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); };
 }
@@ -168,11 +178,11 @@ export function ukaz() {
   else if (a === 'mapa') { barva('svaly'); konecMapy = mapa({ $, D, P, jeviste, SEKCE, jmenoSkupiny, tvar, obrazek }, b); }
   else if (a === 'trenink') { barva('svaly'); kviz = trenink({ $, D, P, h, tvar, jeviste, str, SEKCE, jmenoSkupiny, obrazek }); } else if (a === 'ja') { barva('oblicej'); ja(); } else if (a === 'prihlaseni' || a === 'registrace') { barva('oblicej'); formular(a === 'registrace'); }
   else { const s = SEKCE[a] ? a : 'oblicej'; barva(s); sekce(s); }
-  const kde = ['ja', 'prihlaseni', 'registrace'].includes(a) ? 'ja' : document.body.dataset.sekce; document.querySelectorAll('nav a').forEach((x) => x.hash === '#/' + kde ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')); if (!(a === 'plan' && b !== undefined && !str.hidden)) scrollTo(0, 0);
+  $('n-svaly').hidden = !D.ucet.svaly; const kde = ['ja', 'prihlaseni', 'registrace'].includes(a) || (document.body.dataset.sekce === 'svaly' && !D.ucet.svaly) ? 'ja' : document.body.dataset.sekce; document.querySelectorAll('nav a').forEach((x) => x.hash === '#/' + kde ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current')); if (!(a === 'plan' && b !== undefined && !str.hidden)) scrollTo(0, 0);
 }
 addEventListener('hashchange', ukaz);
 let smaz = 0;
-document.addEventListener('submit', (e) => { if (e.target.id === 'f-kod') odesli(e, (f) => D.uplatni(f.kod)); });
+document.addEventListener('submit', (e) => { if (e.target.className === 'f-kod') odesli(e, (f) => D.uplatni(f.kod)); });
 document.addEventListener('click', async (e) => {
   const j = e.target.closest('[data-jdi]'); if (j) return jdi(j.dataset.jdi); const b = e.target.closest('[data-akce]'); if (!b) return; const a = b.dataset.akce;
   if (a === 'plan') { const d = D.den(); pustFrontu(d.ids, ['#/oblicej', 'Obličej'], d.nazev, true); }

@@ -2,14 +2,14 @@
 import { zapis } from './data.js';
 import { POHYBY } from './pohyby.js';
 const $ = (i) => document.getElementById(i);
-const skript = (src) => new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = ko; document.head.append(s); });
+const skripty = {}, skript = (src) => skripty[src] ||= new Promise((ok, ko) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { delete skripty[src]; ko(new Error(src)); }; document.head.append(s); });
 export const S3 = { hlava: null, telo: null, kdo: '' };
 const nacitam = {};
 function nacti(kdo) {
   return nacitam[kdo] ||= (async () => {
     const c = $('c-' + kdo), redu = matchMedia('(prefers-reduced-motion:reduce)').matches; let api;
-    if (kdo === 'hlava') { const [m] = await Promise.all([import('./scena.js'), skript('hlava.js'), skript('telo.js')]); await new Promise((r) => setTimeout(r, 20)); api = m.createScene(c); S3.ZONES = m.ZONES; }
-    else { const [m] = await Promise.all([import('./postava.js'), skript('postava-data.js'), skript('kostra-data.js')]); await new Promise((r) => setTimeout(r, 20)); api = m.createBody(c); }
+    if (kdo === 'hlava') { const [m] = await Promise.all([import('./scena.js'), skript('hlava.js'), skript('telo.js'), skript('vlasy.js')]); await new Promise((r) => setTimeout(r, 20)); api = m.createScene(c); S3.ZONES = m.ZONES; }
+    else { const [m] = await Promise.all([import('./postava.js'), skript('postava-data.js'), skript('kostra-data.js'), skript('vlasy.js')]); await new Promise((r) => setTimeout(r, 20)); api = m.createBody(c); }
     api.reduced = redu; new ResizeObserver(() => api.resize()).observe($('view')); S3[kdo] = api; return api;
   })();
 }
