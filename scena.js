@@ -149,7 +149,33 @@ export function createScene(canvas) {
   /* ---- výrazy a natočení hlavy ---- */
   const CALM = { eyeBlink: .10, mouthSmile: .24 };
   const morphs = Object.fromEntries(S.morphs.map((n, i) => { const s = new Spring(CALM[n] || 0, 5.2 + (i % 3) * .5); return [n, Object.assign(s, { i: D['mi_' + n], d: D['md_' + n] })]; }));
-  const pose = { pitch: new Spring(0, 3.1), yaw: new Spring(0, 3.1), roll: new Spring(0, 3), ex: new Spring(0, 16), ey: new Spring(0, 16) };
+  /* půlky výrazů (jedno oko, jedna tvář) a jazyk se dopočítají tady, v datech modelu nejsou */
+  for (const [n, side] of [['eyeBlink', 1], ['eyeBlink', -1], ['cheekPuff', 1], ['cheekPuff', -1], ['cheekPuff', 2], ['cheekPuff', -2]]) {
+    const { i: I, d: G } = morphs[n], i = [], d = [], f = n === 'eyeBlink' ? .3 : 1.6;
+    for (let a = 0; a < I.length; a++) { const x = base[3 * I[a]], y = base[3 * I[a] + 1], w = Math.abs(side) === 1 ? smooth(-f, f, x * side) : smooth(3.4, 1.8, Math.abs(x)) * (side > 0 ? smooth(-3.9, -3.1, y) : smooth(-3.1, -3.9, y)); if (w < .01) continue; i.push(I[a]); d.push(G[3 * a] * w, G[3 * a + 1] * w, G[3 * a + 2] * w); }
+    morphs[n + { 1: 'L', '-1': 'R', 2: 'Nahore', '-2': 'Dole' }[side]] = Object.assign(new Spring(0, 6), { i, d });
+  }
+  { const { i: I, d: G } = morphs.cheekPuff, i = [], d = []; for (let a = 0; a < I.length; a++) { const w = -smooth(2.7, 4.4, Math.abs(base[3 * I[a]])); if (w > -.01) continue; i.push(I[a]); d.push(G[3 * a] * w, G[3 * a + 1] * w, G[3 * a + 2] * w); } morphs.vcucnout = Object.assign(new Spring(0, 5), { i, d }); }
+  for (const n of ['jazykVen', 'jazykNahoru', 'jazykZpet', 'jazykSpicka', 'jazykStrana']) morphs[n] = Object.assign(new Spring(0, 6.5), { i: [], d: [] });
+  const jazyk = (() => { /* body jazyka: po síti od hřbetu jazyka, dno pusy a dásně už ne */
+    const T = D.tri2, sou = new Map(), dal = new Map(), P = (v) => [base[3 * v], base[3 * v + 1], base[3 * v + 2]]; for (let t = 0; t < T.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const u = D.map[T[t + a]], v = D.map[T[t + b]]; (sou.get(u) || sou.set(u, new Set()).get(u)).add(v); (sou.get(v) || sou.set(v, new Set()).get(v)).add(u); }
+    let s = 0, m = 1e9; for (const v of sou.keys()) { const [x, y, z] = P(v), d = Math.hypot(x, y + 2.8, z - 6.8); if (d < m) { m = d; s = v; } } dal.set(s, 0); let F = [s];
+    while (F.length) { const N = []; for (const v of F) for (const u of sou.get(v)) { const a = P(v), b = P(u), d = dal.get(v) + Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); if (d < 4.9 && d < (dal.get(u) ?? 1e9) - 1e-6) { dal.set(u, d); N.push(u); } } F = N; }
+    const V = []; for (const v of dal.keys()) { const [x, y, z] = P(v), t = clamp((z - 5) / 4.75); if (t > 0) V.push([v, t, x, y - (-3.5 - .3 * t)]); }
+    const kde = new Map(); for (let i = 0; i < nr; i++) if (dal.has(D.map[i])) (kde.get(D.map[i]) || kde.set(D.map[i], []).get(D.map[i])).push(i); return { V, kde, ao: 0 };
+  })();
+  /* řídicí body střednice jazyka: klid a posuny pro jednotlivé pohyby */
+  const JZ0 = [[0, -3.5, 5], [0, -3.6, 6.6], [0, -3.7, 8.2], [0, -3.8, 9.75]], JZ = { jazykVen: [[0, 1.5, 1], [0, 3.1, 3.7], [0, -1.3, 3.5]], jazykNahoru: [[0, 0, .5], [0, 1.4, 1.4], [0, 4, -.6]], jazykZpet: [[0, .2, .4], [0, 2.2, .5], [0, 4.3, -3.2]], jazykSpicka: [[0, -.3, 0], [0, -1.4, 4], [0, 5, 1.2]], jazykStrana: [[0, 0, 0], [1.1, 0, 0], [2.6, 0, -.2]] };
+  function ohniJazyk() {
+    const K = Object.keys(JZ).filter((n) => Math.abs(morphs[n].x) > .003), ven = clamp(morphs.jazykVen.x), sv = Math.max(ven, .8 * clamp(Math.max(morphs.jazykNahoru.x, morphs.jazykZpet.x))); if (Math.abs(sv - jazyk.ao) > .02 || (!sv && jazyk.ao)) { jazyk.ao = sv; for (const [v, t] of jazyk.V) for (const i of jazyk.kde.get(v) || []) { const a = D.ao[v] / 65535; exA[4 * i + 2] = a + (Math.max(a, .8) - a) * sv * smooth(.25, .75, t); } exAttr.needsUpdate = true; }
+    if (!K.length) return; const C = JZ0.map((q, j) => q.map((x, k) => x + (j ? K.reduce((s, n) => s + morphs[n].x * JZ[n][j - 1][k], 0) : 0))), pl = 1 - .3 * ven;
+    for (const [v, t, x, h] of jazyk.V) {
+      const e = 1 - t, b = [e * e * e, 3 * e * e * t, 3 * e * t * t, t * t * t], c = [3 * e * e, 6 * e * t, 3 * t * t], q = [0, 0, 0], d = [0, 0, 0]; for (let k = 0; k < 3; k++) { for (let j = 0; j < 4; j++) q[k] += b[j] * C[j][k]; for (let j = 0; j < 3; j++) d[k] += c[j] * (C[j + 1][k] - C[j][k]); }
+      const l = Math.hypot(d[1], d[2]) || 1, w = smooth(0, .3, t), hh = h * (1 + (pl - 1) * w), ny = d[2] / l, nz = -d[1] / l, y0 = -3.5 - .3 * t, z0 = 5 + 4.75 * t, o = 3 * v, r0 = x * (1 - .12 * ven * w);
+      cur[o] += r0 + q[0] - x; cur[o + 1] += q[1] + hh * (1 + (ny - 1) * w) - y0 - h; cur[o + 2] += q[2] + hh * nz * w - z0;
+    }
+  }
+  const pose = { posun: new Spring(0, 4), sbih: new Spring(0, 5), pitch: new Spring(0, 3.1), yaw: new Spring(0, 3.1), roll: new Spring(0, 3), ex: new Spring(0, 16), ey: new Spring(0, 16) };
   let blink = 0, uklon = 0; const look = [0, 0], sac = [0, 0];
   const neckW = new Float32Array(nv); for (let i = 0; i < nv; i++) neckW[i] = smooth(-16.5, -6.5, base[3 * i + 1] - .12 * base[3 * i + 2]);
   /* spodek krku lehce pod látku */
@@ -157,13 +183,14 @@ export function createScene(canvas) {
   function rotate(o, w, a) {
     const s1 = Math.sin(pose.yaw.x * w), c1 = Math.cos(pose.yaw.x * w), s2 = Math.sin(-pose.pitch.x * w), c2 = Math.cos(-pose.pitch.x * w), s3 = Math.sin(pose.roll.x * w), c3 = Math.cos(pose.roll.x * w);
     let x = a[o] - pivot.x, y = a[o + 1] - pivot.y, z = a[o + 2] - pivot.z, t = y * c2 - z * s2; z = y * s2 + z * c2; y = t; t = x * c3 - y * s3; y = x * s3 + y * c3; x = t;
-    a[o] = pivot.x + x * c1 + z * s1; a[o + 1] = pivot.y + y; a[o + 2] = pivot.z - x * s1 + z * c1;
+    a[o] = pivot.x + x * c1 + z * s1; a[o + 1] = pivot.y + y; a[o + 2] = pivot.z - x * s1 + z * c1 - pose.posun.x * w;
   }
   function deform() {
     cur.set(base);
     for (const n in morphs) { const m = morphs[n], w = n === 'eyeBlink' ? Math.max(m.x, blink) : m.x; if (Math.abs(w) < .002) continue; const { i, d } = m, k = S.q * w; for (let a = 0, b = 0; a < i.length; a++) { const o = 3 * i[a]; cur[o] += d[b++] * k; cur[o + 1] += d[b++] * k; cur[o + 2] += d[b++] * k; } }
-    const ax = pose.ex.x, ay = pose.ey.x, sx = Math.sin(ax), cx = Math.cos(ax), sy = Math.sin(-ay), cy = Math.cos(-ay);
-    eyeV.forEach((set, e) => { const c = eyeC[e]; for (const v of set) { const x = base[3 * v] - c.x, y = base[3 * v + 1] - c.y, z = base[3 * v + 2] - c.z, y1 = y * cy - z * sy, z1 = y * sy + z * cy; cur[3 * v] = c.x + x * cx + z1 * sx; cur[3 * v + 1] = c.y + y1; cur[3 * v + 2] = c.z - x * sx + z1 * cx; } });
+    ohniJazyk();
+    const ay = pose.ey.x, sy = Math.sin(-ay), cy = Math.cos(-ay);
+    eyeV.forEach((set, e) => { const c = eyeC[e], ax = pose.ex.x + (e ? 1 : -1) * pose.sbih.x, sx = Math.sin(ax), cx = Math.cos(ax); for (const v of set) { const x = base[3 * v] - c.x, y = base[3 * v + 1] - c.y, z = base[3 * v + 2] - c.z, y1 = y * cy - z * sy, z1 = y * sy + z * cy; cur[3 * v] = c.x + x * cx + z1 * sx; cur[3 * v + 1] = c.y + y1; cur[3 * v + 2] = c.z - x * sx + z1 * cx; } });
     for (let i = 0; i < nv; i++) if (neckW[i]) rotate(3 * i, neckW[i], cur);
     nrm.fill(0);
     for (let t = 0; t < allTri.length; t += 3) {
@@ -173,22 +200,23 @@ export function createScene(canvas) {
     for (let o = 0; o < nrm.length; o += 3) { const l = Math.hypot(nrm[o], nrm[o + 1], nrm[o + 2]) || 1; nrm[o] /= l; nrm[o + 1] /= l; nrm[o + 2] /= l; }
     const pa = posAttr.array, na = nrmAttr.array; for (let i = 0; i < nr; i++) { const o = 3 * D.map[i], q = 3 * i; pa[q] = cur[o]; pa[q + 1] = cur[o + 1]; pa[q + 2] = cur[o + 2]; na[q] = nrm[o]; na[q + 1] = nrm[o + 1]; na[q + 2] = nrm[o + 2]; }
     posAttr.needsUpdate = nrmAttr.needsUpdate = true;
-    headGroup.matrixAutoUpdate = false; headGroup.matrix.makeTranslation(pivot.x, pivot.y, pivot.z).multiply(new THREE.Matrix4().makeRotationY(pose.yaw.x)).multiply(new THREE.Matrix4().makeRotationZ(pose.roll.x)).multiply(new THREE.Matrix4().makeRotationX(-pose.pitch.x)).multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z)); headGroup.matrixWorldNeedsUpdate = true;
+    headGroup.matrixAutoUpdate = false; headGroup.matrix.makeTranslation(pivot.x, pivot.y, pivot.z - pose.posun.x).multiply(new THREE.Matrix4().makeRotationY(pose.yaw.x)).multiply(new THREE.Matrix4().makeRotationZ(pose.roll.x)).multiply(new THREE.Matrix4().makeRotationX(-pose.pitch.x)).multiply(new THREE.Matrix4().makeTranslation(-pivot.x, -pivot.y, -pivot.z)); headGroup.matrixWorldNeedsUpdate = true;
   }
   for (let i = 0; i < nv; i++) { const y = base[3 * i + 1]; if (y < -12.5 && i < S.eyeStart) { const k = 1 - .05 * smooth(-12.5, -16.5, y); base[3 * i] *= k; base[3 * i + 2] = (base[3 * i + 2] + 2) * k - 2; } }
   deform();
 
   /* ---- body na pokožce ---- */
   const skinIds = [...new Set([...D.tri0, ...D.tri1].map((i) => D.map[i]))].filter((v) => { const [x, y, z] = [base[3 * v], base[3 * v + 1], base[3 * v + 2]]; return nrm[3 * v + 2] > -.75 && D.ao[v] > 65535 * .3 && !(Math.abs(x) < 3 && z < 7 && y > -7); });
-  function anchor(p) {
-    let best = []; for (const v of skinIds) { const d = (base[3 * v] - p[0]) ** 2 + (base[3 * v + 1] - p[1]) ** 2 + (base[3 * v + 2] - p[2]) ** 2; if (best.length < 14 || d < best[13][0]) { best.push([d, v]); best.sort((a, b) => a[0] - b[0]); best.length = Math.min(best.length, 14); } }
+  const zadni = [...new Set([...D.tri0, ...D.tri1].map((i) => D.map[i]))].filter((v) => base[3 * v + 1] > -15.5 && (base[3 * v + 2] < 2 || base[3 * v + 1] > 6));
+  function anchor(p, ids = skinIds) {
+    let best = []; for (const v of ids) { const d = (base[3 * v] - p[0]) ** 2 + (base[3 * v + 1] - p[1]) ** 2 + (base[3 * v + 2] - p[2]) ** 2; if (best.length < 14 || d < best[13][0]) { best.push([d, v]); best.sort((a, b) => a[0] - b[0]); best.length = Math.min(best.length, 14); } }
     const d0 = Math.sqrt(best[0][0]) + .55; let s = 0; best = best.map(([d, v]) => { const w = Math.exp(-d / (d0 * d0)); s += w; return [w, v]; }); return best.map(([w, v]) => [w / s, v]);
   }
   const read = (A, p, n) => { p.set(0, 0, 0); n.set(0, 0, 0); for (const [w, v] of A) { p.x += w * cur[3 * v]; p.y += w * cur[3 * v + 1]; p.z += w * cur[3 * v + 2]; n.x += w * nrm[3 * v]; n.y += w * nrm[3 * v + 1]; n.z += w * nrm[3 * v + 2]; } n.normalize(); };
   const pathCache = new Map();
-  function path(pts) {
-    const k = JSON.stringify(pts); if (pathCache.has(k)) return pathCache.get(k);
-    let out; if (pts.length === 1) out = [anchor(pts[0])]; else { const c = new THREE.CatmullRomCurve3(pts.map(V3), false, 'centripetal'); out = Array.from({ length: 33 }, (_, i) => { const q = c.getPointAt(i / 32); return anchor([q.x, q.y, q.z]); }); }
+  function path(pts, zad) {
+    const k = JSON.stringify(pts) + (zad ? 'z' : ''), ids = zad ? zadni : skinIds; if (pathCache.has(k)) return pathCache.get(k);
+    let out; if (pts.length === 1) out = [anchor(pts[0], ids)]; else { const c = new THREE.CatmullRomCurve3(pts.map(V3), false, 'centripetal'); out = Array.from({ length: 33 }, (_, i) => { const q = c.getPointAt(i / 32); return anchor([q.x, q.y, q.z], ids); }); }
     pathCache.set(k, out); return out;
   }
   const p1 = new THREE.Vector3(), n1 = new THREE.Vector3(), p2 = new THREE.Vector3(), n2 = new THREE.Vector3();
@@ -287,10 +315,11 @@ export function createScene(canvas) {
     const q = new THREE.Quaternion().setFromRotationMatrix(b.clone().multiply(a.clone().transpose()));
     to.addScaledVector(N, (spec.off || 0) + lift * 2.6); return { p: to.sub(v.applyQuaternion(q)), q, f: ang, s: P2 ? [0, spread, -spread * .55, tog[3], tog[4]] : tog };
   }
-  function mixState(a, b, k, bulge, side) { const s = Math.sin(Math.PI * k) * bulge; return { p: a.p.clone().lerp(b.p, k).add(new THREE.Vector3(side * s * .55, 0, s)), q: a.q.clone().slerp(b.q, k), f: a.f.map((x, i) => x.map((y, j) => y + (b.f[i][j] - y) * k)), s: a.s.map((x, i) => x + (b.s[i] - x) * k) }; }
+  const LOKET = [.62, -1, .12], lok = (a, b, k) => (a || b) ? (a || LOKET).map((x, i) => x + ((b || LOKET)[i] - x) * k) : undefined;
+  function mixState(a, b, k, bulge, side) { const s = Math.sin(Math.PI * k) * bulge; return { l: lok(a.l, b.l, k), p: a.p.clone().lerp(b.p, k).add(new THREE.Vector3(side * s * .55, 0, s)), q: a.q.clone().slerp(b.q, k), f: a.f.map((x, i) => x.map((y, j) => y + (b.f[i][j] - y) * k)), s: a.s.map((x, i) => x + (b.s[i] - x) * k) }; }
   function applyArm(A, st) {
     const S0 = A.S0, W = st.p.clone(), D0 = W.clone().sub(S0); let L = D0.length(); const mx = (A.a + A.b) * .992; if (L > mx) { D0.multiplyScalar(mx / L); L = mx; W.copy(S0).add(D0); } const dn = D0.clone().normalize();
-    const pole = new THREE.Vector3(A.side * .62, -1, .12); pole.addScaledVector(dn, -pole.dot(dn)).normalize();
+    const lo = st.l || LOKET, pole = new THREE.Vector3(A.side * lo[0], lo[1], lo[2]); pole.addScaledVector(dn, -pole.dot(dn)).normalize();
     const x = (A.a * A.a - A.b * A.b + L * L) / (2 * L), h = Math.sqrt(Math.max(0, A.a * A.a - x * x)), E = S0.clone().addScaledVector(dn, x).addScaledVector(pole, h);
     const du = E.clone().sub(S0).normalize(), df = W.clone().sub(E).normalize(); let n = new THREE.Vector3().crossVectors(du, df); if (n.lengthSq() < 1e-6) n.copy(A.n0); n.normalize();
     const qU = new THREE.Quaternion().setFromRotationMatrix(basis(du, n).multiply(basis(A.du, A.n0).transpose())), qF = new THREE.Quaternion().setFromRotationMatrix(basis(df, n).multiply(basis(A.df, A.n0).transpose()));
@@ -363,20 +392,22 @@ export function createScene(canvas) {
       const at = (x, y) => f.p.clone().addScaledVector(f.e, x * f.s).addScaledVector(f.b, y * f.s).addScaledVector(f.o, (f.o.dot(f.n) > 0 ? 1 : -1) * .3 * f.s), nn = f.o.clone().multiplyScalar(f.o.dot(f.n) > 0 ? 1 : -1);
             const P1 = stoneSpec.banka ? f.p.clone().addScaledVector(f.b, 2.7 * f.s).addScaledVector(f.e, 1.0 * f.s * A.side) : at(0, 2.3); return solveHand(A, { pose: 'drzi', d: stoneSpec.d || [-.75, .62, 0], tilt: stoneSpec.banka ? 34 : 12 }, P1, stoneSpec.banka ? f.n : nn, null, 0);
     }
-    const sp = handSpec?.[A.side]; if (!sp) return null; let k = u, l = 0; if (sp.tah ?? sp.pose === 'dlan') [k, l] = cycle(u); else k = sp.lin ? u : jerk(u);
-    const flip = (A.side > 0) === !sp.kriz, P = path(flip ? sp.p : mirror(sp.p)); sample(P, k, p1, n1); const a = p1.clone(), n = n1.clone();
+    const sp = handSpec?.[A.side]; if (!sp) return null;
+    if (sp.volne) { /* ruka ve vzduchu, bez opory o kůži */ const m = .5 - .5 * Math.cos((u * (sp.kmit || 1) + (A.side < 0 ? .5 : 0)) * Math.PI * 2), q = V3(sp.p[0]).lerp(V3(sp.p[1] || sp.p[0]), m), n = V3(sp.n); q.x *= A.side; n.x *= A.side; return solveHand(A, sp, q, n.normalize(), null, 0); } let k = u, l = 0; if (sp.tah ?? sp.pose === 'dlan') [k, l] = cycle(u); else k = sp.lin ? u : jerk(u);
+    const flip = (A.side > 0) === !sp.kriz, P = path(flip ? sp.p : mirror(sp.p), sp.zad); sample(P, k, p1, n1); const a = p1.clone(), n = n1.clone();
     if (sp.kruh) { const [r0, m] = sp.kruh, w = u * m * Math.PI * 2, X = new THREE.Vector3(0, 1, 0).addScaledVector(n, -n.y).normalize(), Y = new THREE.Vector3().crossVectors(n, X).multiplyScalar(A.side), r1 = r0 * (1 - l) * Math.min(1, u * 12, (1 - u) * 12); a.addScaledVector(X, Math.cos(w) * r1).addScaledVector(Y, Math.sin(w) * r1); }
-    if (sp.tlak) a.addScaledVector(n, -sp.tlak * (.5 - .5 * Math.cos(u * Math.PI * 2))); let b = null; if (sp.p2) { sample(path(flip ? sp.p2 : mirror(sp.p2)), k, p1, n1); b = p1.clone(); n.add(n1).normalize(); } return solveHand(A, sp, a, n, b, l);
+    if (sp.tuk) { const w = u * sp.tuk * Math.PI * 2 + (sp.stridave && A.side < 0 ? Math.PI : 0); a.addScaledVector(n, (sp.zdvih ?? 1.1) * (.5 - .5 * Math.cos(w)) ** 1.4); }
+    if (sp.tlak) a.addScaledVector(n, -sp.tlak * (.5 - .5 * Math.cos(u * Math.PI * 2))); let b = null; if (sp.p2) { sample(path(flip ? sp.p2 : mirror(sp.p2), sp.zad), k, p1, n1); b = p1.clone(); n.add(n1).normalize(); } const g = solveHand(A, sp, a, n, b, l); if (sp.loket) g.l = sp.loket; return g;
   }
-  const keyOf = (A) => stoneSpec ? (A.side === (stoneSpec.side || 1) ? (stoneSpec.wait ? 'kw' : 'k') + JSON.stringify(stoneSpec.p) : '') : handSpec?.[A.side] ? handSpec[A.side].pose + JSON.stringify([handSpec[A.side].p[0], handSpec[A.side].d, handSpec[A.side].tilt]) : '';
+  const keyOf = (A) => stoneSpec ? (A.side === (stoneSpec.side || 1) ? (stoneSpec.wait ? 'kw' : 'k') + JSON.stringify(stoneSpec.p) : '') : handSpec?.[A.side] ? handSpec[A.side].pose + JSON.stringify([handSpec[A.side].p[0], handSpec[A.side].d, handSpec[A.side].tilt, handSpec[A.side].zad]) : '';
 
   const api = {
     cam, U, arms, reduced: false, showMuscles: true, resize, skip: false, znacky: true,
     set(ph, step) {
       const m = ph.m || {}; for (const n in morphs) morphs[n].t = n in m ? m[n] : n === 'eyeBlink' && (m.eyeWide || m.eyeSquint) ? 0 : n === 'mouthSmile' && ph.m ? 0 : CALM[n] || 0;
-      pose.pitch.t = (ph.head?.[0] || 0) * Math.PI / 180; pose.yaw.t = (ph.head?.[1] || 0) * Math.PI / 180; uklon = (ph.head?.[2] || 0) * Math.PI / 180; look[0] = (ph.look?.[0] || 0) * Math.PI / 180; look[1] = (ph.look?.[1] || 0) * Math.PI / 180;
+      pose.pitch.t = (ph.head?.[0] || 0) * Math.PI / 180; pose.yaw.t = (ph.head?.[1] || 0) * Math.PI / 180; uklon = (ph.head?.[2] || 0) * Math.PI / 180; look[0] = (ph.look?.[0] || 0) * Math.PI / 180; look[1] = (ph.look?.[1] || 0) * Math.PI / 180; look[2] = ph.osm || 0; pose.posun.t = ph.head?.[3] || 0; pose.sbih.t = (ph.look?.[2] || 0) * Math.PI / 180;
       handSpec = ph.hands ? (ph.hands.L || ph.hands.R ? { 1: ph.hands.L, '-1': ph.hands.R } : { 1: ph.hands, '-1': ph.hands }) : null; stoneSpec = ph.stone || null; setZones(ph.zones || step.zones || []); setStrips(ph.pasy || step.pasy); heatGoal = ph.heat ?? 1;
-      const gs = ph.stone && !ph.stone.show ? [ph.stone.side < 0 ? mirror(ph.stone.p) : ph.stone.p] : handSpec ? [1, -1].filter((k) => handSpec[k] && handSpec[k].p.length > 1 && (handSpec[k].tah ?? handSpec[k].pose === 'dlan') && !handSpec[k].hold).map((k) => (k > 0 ? handSpec[k].p : mirror(handSpec[k].p))) : []; guides.forEach((G, i) => { if (gs[i]) G.P = path(gs[i]); G.a.t = gs[i] ? 1 : 0; });
+      const gs = ph.stone && !ph.stone.show ? [ph.stone.side < 0 ? mirror(ph.stone.p) : ph.stone.p] : handSpec ? [1, -1].filter((k) => handSpec[k] && handSpec[k].p.length > 1 && (handSpec[k].tah ?? handSpec[k].pose === 'dlan') && !handSpec[k].hold && !handSpec[k].zad).map((k) => (k > 0 ? handSpec[k].p : mirror(handSpec[k].p))) : []; guides.forEach((G, i) => { if (gs[i]) G.P = path(gs[i]); G.a.t = gs[i] ? 1 : 0; });
       for (const A of arms) { const k = keyOf(A); if (k !== A.key) { A.key = k; A.from = A.st; A.t = 0; A.dur = k ? 1.05 : .95; } }
       dirty = true;
     },
@@ -399,7 +430,7 @@ export function createScene(canvas) {
       for (const n in morphs) move = morphs[n].step(dt) || move;
       /* drobný život: dech, mžikání, pohledy */
       if (!api.reduced) { nextSac -= dt; if (nextSac < 0) { nextSac = .9 + Math.random() * 2; sac[0] = (Math.random() - .5) * .07; sac[1] = (Math.random() - .5) * .035; } }
-      pose.ex.t = look[0] + sac[0] - pose.yaw.x * .1; pose.ey.t = look[1] + sac[1]; const br = api.reduced ? 0 : Math.sin(T * 1.35) * .006, ro = api.reduced ? 0 : Math.sin(T * .55) * .008;
+      const o8 = look[2] ? [Math.sin(u * Math.PI * 2 * Math.sign(look[2])) * .42, Math.sin(u * Math.PI * 4) * .2] : [0, 0]; pose.ex.t = look[0] + o8[0] + sac[0] - pose.yaw.x * .1; pose.ey.t = look[1] + o8[1] + sac[1]; const br = api.reduced ? 0 : Math.sin(T * 1.35) * .006, ro = api.reduced ? 0 : Math.sin(T * .55) * .008;
       const bp = pose.pitch.t; pose.pitch.t = bp + br; pose.roll.t = ro - uklon; for (const n in pose) move = pose[n].step(dt) || move; pose.pitch.t = bp;
       nextBlink -= dt; if (nextBlink < 0 && !api.reduced) { bt = 0; nextBlink = 2.6 + Math.random() * 3.4; } if (bt >= 0) { bt += dt; blink = bt < .09 ? smooth(0, .09, bt) : 1 - smooth(.12, .32, bt); if (bt > .32) { bt = -1; blink = 0; } move = true; }
       if (move) deform();
@@ -408,8 +439,8 @@ export function createScene(canvas) {
       for (const A of arms) {
         A.t = Math.min(A.dur, A.t + dt); const goal = armTarget(A, u) || restState(A), k = jerk(A.t / A.dur); A.st = A.from && k < 1 ? mixState(A.from, goal, k, 5, A.side) : goal; bones[A.id('upperarm01')].position.copy(J[A.id('upperarm01')]).sub(J[B.parent[A.id('upperarm01')]]);
         /* poslední vyhlazení: ruka má setrvačnost, směr se nikdy nezlomí v jednom snímku */
-        if (A.sm && !api.hard) { const c = 1 - Math.exp(-dt * 20); A.sm = { p: A.sm.p.lerp(A.st.p, c), q: A.sm.q.slerp(A.st.q, c), f: A.sm.f.map((x, i) => x.map((y, j) => y + (A.st.f[i][j] - y) * c)), s: A.sm.s.map((x, i) => x + (A.st.s[i] - x) * c) }; } else A.sm = { p: A.st.p.clone(), q: A.st.q.clone(), f: A.st.f, s: A.st.s };
-        A.st = { p: A.sm.p.clone(), q: A.sm.q.clone(), f: A.sm.f, s: A.sm.s };
+        if (A.sm && !api.hard) { const c = 1 - Math.exp(-dt * 20); A.sm = { l: lok(A.sm.l, A.st.l, c), p: A.sm.p.lerp(A.st.p, c), q: A.sm.q.slerp(A.st.q, c), f: A.sm.f.map((x, i) => x.map((y, j) => y + (A.st.f[i][j] - y) * c)), s: A.sm.s.map((x, i) => x + (A.st.s[i] - x) * c) }; } else A.sm = { l: A.st.l, p: A.st.p.clone(), q: A.st.q.clone(), f: A.st.f, s: A.st.s };
+        A.st = { l: A.sm.l, p: A.sm.p.clone(), q: A.sm.q.clone(), f: A.sm.f, s: A.sm.s };
         applyArm(A, A.st); if (A.key[0] === 'k') { const f = A.stone, q = goal.q.clone().invert(); A.grip = { p: f.p.clone().sub(goal.p).applyQuaternion(q), q: q.multiply(f.q), s: f.s }; } else if (k >= .98) A.grip = null;
         /* kámen je pevně v ruce, i když ruka odchází */
         A.mesh.visible = !!A.grip; if (A.grip) { const g = A.grip; A.mesh.matrix.compose(g.p.clone().applyQuaternion(A.st.q).add(A.st.p), A.st.q.clone().multiply(g.q), new THREE.Vector3(g.s, g.s, g.s)); A.mesh.matrixWorldNeedsUpdate = true; }

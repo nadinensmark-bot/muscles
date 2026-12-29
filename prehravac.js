@@ -34,6 +34,7 @@ async function displej(on) { try { if (on) zamek = await navigator.wakeLock.requ
 const opak = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1, n)).flat();
 const naTele = (l, p) => l.kresba?.kde === 'telo' || !!p?.telo; // celá lekce, nebo jen jeden její krok
 const faze = (l, serie) => serie && l.series ? opak(l.series, (k, n) => l.ph.map((p) => ({ ...p, ser: [k, n] }))) : l.ph;
+const cyklus = (x) => x.k || [x.a, x.b]; // polohy těla, které se v kroku střídají dokola
 const ukazka = (l) => { const seen = new Set(), out = []; for (const p of l.ph) { const k = p.t + (p.view ? p.view[0] : ''); if (seen.has(k)) continue; seen.add(k); out.push({ ...p, s: p.period ? p.period * 2 : p.hold ? 2 : p.po ? 3.6 : p.telo ? 5 : p.pasy ? 2.6 : Math.min(p.s || 3, 1.8) }); } return out; };
 export const st = { l: null, ph: [], dm: [], k: 0, t: 0, dk: 0, dt: 0, run: false, volne: false, serie: false, konec: null };
 const vUkazce = () => !st.run && !st.k && !st.t;
@@ -56,7 +57,7 @@ function faze1() {
   const a = S3[kdo];
   if (a && S3.kdo === 'hlava' && !tl) { a.showMuscles = volby.svaly; a.oil = l.oil && !(l.id === 'serum' && !st.run) ? 1 : 0; a.znacky = true; a.set(p, l); if (!st.volne) { const v = p.view || l.view; a.view(v[0], v[1], v[2] ?? 1, v[3] ?? -1.6); } }
   if (a && tl && (st.novy || st.ukl !== l.id)) { st.ukl = l.id; a.set({ m: 'tejp', l: l.kresba?.l || [], mir: l.kresba?.mir, v: null }); a.poza(null, true); }
-  if (a && tl) { a.poza(p.telo ? p.telo.a : l.kresba.po?.[p.po]); if (!st.volne) a.pohled(p.telo?.v || p.v || l.kresba.v); }
+  if (a && tl) { a.poza(p.telo ? cyklus(p.telo)[0] : l.kresba.po?.[p.po]); if (!st.volne) a.pohled(p.telo?.v || p.v || l.kresba.v); }
   st.novy = false; $('chips').textContent = l.zones?.length && S3.ZONES ? 'Pracuje: ' + (p.zones || l.zones).map((z) => S3.ZONES[z].name).join(', ') : ''; tikni(); rekni(p.t);
 }
 function tikni() {
@@ -79,7 +80,7 @@ export function tik(dt) {
   const uk = vUkazce(); let p, t, jede;
   if (uk) { st.dt += dt; if (st.dt >= st.dm[st.dk].s && st.dm.length > 1) { st.dk = (st.dk + 1) % st.dm.length; st.dt = 0; faze1(); } p = st.dm[st.dk]; t = st.dt; jede = st.dm.length > 1; }
   else { p = st.ph[st.k]; if (st.run && p.s) { st.t += dt; if (st.t >= p.s) { dalsiFaze(); if (!st.l) return; } else tikni(); } p = st.ph[st.k]; t = st.t; jede = st.run || !!p.s; }
-  if (!a) return; if (naTele(st.l, p)) { if (S3.kdo !== 'telo') return; if (p.telo) { if (t > 1.8) a.poza(Math.floor(t / .9) % 2 ? p.telo.b : p.telo.a, false, .85); a.frame(dt); return; } a.lepit(st.l.kresba.l.map((_, i) => i < p.lep ? 1 : i === p.lep ? ease((t - 1.3) / Math.max(.5, p.s - 2.3)) : 0)); a.frame(dt); } else if (S3.kdo === 'hlava' && !naTele(st.l, p)) a.frame(dt, tah(p, t, jede, dt));
+  if (!a) return; if (naTele(st.l, p)) { if (S3.kdo !== 'telo') return; if (p.telo) { const K = cyklus(p.telo); if (t > 1.8) a.poza(K[Math.floor(t / .9) % K.length], false, .85); a.frame(dt); return; } a.lepit(st.l.kresba.l.map((_, i) => i < p.lep ? 1 : i === p.lep ? ease((t - 1.3) / Math.max(.5, p.s - 2.3)) : 0)); a.frame(dt); } else if (S3.kdo === 'hlava' && !naTele(st.l, p)) a.frame(dt, tah(p, t, jede, dt));
 }
 
 /* ---- sval na modelu (karta, trénink a mapa) ---- */

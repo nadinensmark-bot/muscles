@@ -5,17 +5,17 @@ export const MISTA = {
 };
 export const CASY = [3, 7, 12, 20];
 export const CIM = { ruce: 'Jen ruce', guasha: 'Gua sha', banky: 'Baňky' };
-const TEJP = { celo: ['t-mracitka', 't-celo'], oci: ['t-vejirky', 't-otoky'], tvare: ['t-nos'], usta: ['t-brada', 't-rty'], celist: ['t-zvykac'], krk: ['t-podbradek'] };
-const GUA = { celo: ['goboci', 'gcelo'], oci: ['gpodoci'], tvare: ['glice'], usta: ['gcelist'], celist: ['gcelist'], krk: [] };
-const BANKY = { celo: 'm-ban2', oci: 'm-ban3', tvare: 'm-ban1', usta: 'm-ban3', celist: 'm-ban1', krk: 'm-ban2' };
-const PRED = ['muzu', 'nastroj', 'serum', 'uhel'], RADI = ['lymfa', 'rano', 'ocima', 'joga', 'kurz'];
+const TEJP = { celo: ['d-tmracitka', 'd-tcelo', 'd-tnapric'], oci: ['d-tkoutky'], tvare: ['d-tryha', 'd-tvejir'], usta: ['d-ttvar'], celist: [], krk: ['d-tpodbradek', 'd-tkrk'] };
+const GUA = { celo: ['goboci', 'gcelo'], oci: ['gpodoci'], tvare: ['glice'], usta: ['gcelist'], celist: ['gcelist'], krk: ['n-gbrada'] };
+const BANKY = { celo: 'd-ccelo', oci: 'd-coci', tvare: 'd-ctvare', usta: 'd-cbrada', celist: 'd-ccelist', krk: 'd-ccelist' };
+const PRED = ['muzu', 'nastroj', 'serum', 'uhel'], RADI = ['lymfa', 'rano', 'ocima', 'joga', 'celist', 'kurz'];
 /* stejné zadání a stejné číslo dá vždycky stejnou rutinu */
 const nahoda = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 export function poskladej({ mista, cas, cim, tejp }, seed, D) {
   const sm = (i) => D.lekce(i) && D.maPristup(i), dl = (i) => D.lekce(i).delka, M = mista.length ? mista : ['tvare'], cil = cas * 60, r = nahoda(seed); let zbyva = cil;
   const konec = [], nastroj = [], beru = (i, kam) => { if (!sm(i) || kam.includes(i)) return; kam.push(i); zbyva -= dl(i); };
   if (tejp) { const T = M.flatMap((m) => TEJP[m]).filter(sm); if (T.length) beru(T[Math.floor(r() * T.length)], konec); }
-  if (cim === 'guasha' && PRED.every(sm) && sm('gkrk')) { for (const i of [...PRED, 'gkrk']) beru(i, nastroj); zbyva -= dl('zaver'); const T = ['gcelist', 'glice', 'gpodoci', 'goboci', 'gcelo'].filter((x) => M.some((m) => GUA[m].includes(x))); T.forEach((i, n) => { if (!n || zbyva > 30) beru(i, nastroj); }); nastroj.push('zaver'); }
+  if (cim === 'guasha' && PRED.every(sm) && sm('gkrk')) { for (const i of [...PRED, 'gkrk']) beru(i, nastroj); zbyva -= dl('zaver'); const T = ['gcelist', 'n-gbrada', 'glice', 'gpodoci', 'goboci', 'gcelo'].filter((x) => M.some((m) => GUA[m].includes(x))); T.forEach((i, n) => { if (!n || zbyva > 30) beru(i, nastroj); }); nastroj.push('zaver'); }
   if (cim === 'banky') for (const i of new Set(M.map((m) => BANKY[m]))) if (!nastroj.length || zbyva > dl(i) * .8) beru(i, nastroj);
   /* zbytek času vyplní cviky a masáže rukama, místa se střídají */
   const klid = sm('klid') && (cil > 200 || zbyva > 100); if (klid) zbyva -= dl('klid');
